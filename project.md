@@ -1,0 +1,147 @@
+# Project: Material Readiness Copilot
+
+Working name: **Material Readiness Copilot** (placeholder; rename freely)
+Version 0.3 | 18 Oct 2026 | Read with `requirements.md` (what) and `instructions.md` (how to build).
+
+---
+
+## 1. The story in one paragraph
+Project-based manufacturers lose days to a question that should take seconds: "Will we have the material for this project, and if not, what do we do?" The facts sit in the ERP, a planner's Excel tracker, stores sheets, supplier emails and contract PDFs, and they disagree. This project builds an assistant that a director can ask in plain language. It plans which sources to check, pulls evidence through MCP tools from each format, reconciles conflicts visibly, computes the answer with deterministic tools, and replies with a short decision card: verdict, key numbers, and ranked, feasibility-checked actions with cited evidence. It is evaluated on a synthetic company with planted ground truth, against baselines.
+
+## 2. Why this is a strong portfolio project
+- It addresses a problem leaders recognise, not a demo-friendly toy.
+- It deals with the unglamorous reality: messy Excel, conflicting sources, stale data, hedged emails, contract amendments.
+- It separates what LLMs are good at (planning, reading text, writing) from what they are bad at (arithmetic, deciding which source to trust silently).
+- It measures things: correctness, grounding, conflict detection, abstention, action feasibility, with baselines and ablations, including honest failure analysis.
+
+## 3. Core design stance
+1. **Retrieve with tools, compute with tools, write with the LLM.** Numbers come from `supply_calc`, never from the model.
+2. **Evidence or it did not happen.** Every number and claim in a card links to an Evidence Item.
+3. **Conflicts are findings, not noise.** Show them, apply a visible rule, give a range.
+4. **Decision first.** Verdict, numbers, actions. Detail on demand.
+5. **Recommendations must be feasible.** Check MOQ, terms, approvals, donor slack before showing anything.
+6. **Say when you do not know.** Clarify, abstain, lower confidence.
+7. **Read-only.** Humans act.
+8. **Measure the architecture.** The planner-executor design must beat a single agent with all tools, or we report that it did not.
+
+## 4. Glossary
+| Term | Meaning |
+|---|---|
+| Project | A customer order built to a BOM with milestone dates and contract terms |
+| BOM | Bill of materials: materials and quantities a project needs |
+| Usable stock | On-hand minus quality hold minus stock reserved for other projects |
+| Inbound | Open PO quantity expected to arrive by a date |
+| LD (liquidated damages) | Contractual penalty for late delivery, usually a percentage per week with a cap |
+| ASL | Approved supplier list |
+| Evidence Item | Typed record of one fact with source, location, as-of date, method, confidence |
+| Answer Card | Short structured response: verdict, numbers, reasons, conflicts, ranked actions |
+| Scenario card | YAML test definition with question, as-of date, expected result and planted challenges |
+| Planted challenge (CH) | A deliberate real-world difficulty injected into the data and tested |
+| As-of date | The synthetic world's "today"; the agent never uses the real date |
+
+## 5. Architecture
+
+```
+ User question
+            |
+      [ Gatekeeper ]  classify, resolve entities, clarify or abstain
+            |
+        [ Planner ]  plan JSON (steps, tools, dependencies, budget)
+            |
+   +------+--------+--------+---------+---------+
+   |      |        |        |         |
+[SQL   [Excel   [Docs   [Emails   [Chat/Notes
+ worker] worker]  worker] worker]   worker]       <- run in parallel where independent
+   |      |        |        |         |
+ erp_sql excel_files doc_store emails chat_notes   <- MCP servers (read-only)
+   \      |        |        |         /
+    +---- Evidence Items (typed, cited) ----+
+                      |
+              [ Reconciler ]  conflicts, precedence, ranges
+                      |
+              [ supply_calc MCP ]  waterfall, cover, explosion, options
+                      |
+              [ Recommender ]  candidate actions + feasibility checks
+                      |
+               [ Composer ]  writes the card from computed results
+                      |
+               [ Verifier ]  claims vs evidence; repair once
+                      |
+                Answer Card  +  Trace view  +  Evidence drawer
+```
+
+Evaluation harness wraps this: scenario cards → agent → card → scored against `truth/`.
+
+## 6. Repository layout (proposed)
+
+```
+material-readiness-copilot/
+  README.md  project.md  requirements.md  instructions.md
+  Makefile  pyproject.toml
+  configs/                  # as_of, budgets, reconciliation rules, units, thresholds
+  data/                     # generated (git-ignored): erp.db, excel/, docs/, emails/, chat_notes/, truth/
+  scenarios/                # scenario cards (YAML), hand-written hard cases
+  docs/                     # ADRs, design decisions, eval reports
+  src/mrc/
+    schemas/                # pydantic: plan, evidence, card, scenario
+    datagen/                # structured gen, Excel renderer, doc renderer, email/chat gen, defect planter
+    mcp_servers/
+      erp_sql/  excel_files/  doc_store/  emails/  chat_notes/  supply_calc/  drafts/
+    agent/
+      gatekeeper.py  planner.py  workers/  reconciler.py
+      recommender.py  composer.py  verifier.py  orchestrator.py
+      prompts/              # versioned
+    baselines/              # b1_no_tools, b2_single_agent, b3_rag
+    eval/                   # runner, scorers, judge, reports
+    api/                    # FastAPI backend serving the React frontend
+  frontend/                 # React chat app (plan/trace panel, evidence drawer)
+  tests/                    # unit, tool contract, scenario, fault injection
+  notebooks/                # exploration only
+```
+
+## 7. Milestones
+
+| Phase | Weeks | Content | You can show |
+|---|---|---|---|
+| P0 Foundations | 1 | Domain validation, data generator v0, ERP data, `erp_sql`, scenario cards for QF1/QF2, B1/B2 skeletons | `make data`; B2 answering a few questions |
+| P1 End to end | 2 to 4 | Excel + docs servers, `supply_calc`, Gatekeeper, Planner, workers, Composer, card, trace, React chat shell, 20-question golden set | Flagship demo 1 and 2 working; first comparison table vs B1 to B3 |
+| P2 Messy reality | 5 to 7 | `emails` + `chat_notes` servers, claim extraction, Reconciler, Verifier, abstention, recommendations v1, QF3/QF4, 50 questions, ablations | Demo 3; ablation table |
+| P3 Decisions and polish | 8 to 10 | QF5/QF6, ranked trade-offs, drafts, follow-ups, evidence drawer polish, 80 questions, report, video | Demo 4; full report and write-up |
+
+Timeline is indicative for one person at part-time pace; adjust to your budget.
+
+## 8. Flagship demos (scripted; each maps to scenario cards)
+
+1. **"Can we dispatch Project Alpha by 30 Nov? What is blocking?"** (QF1). Copper busbar is short. ERP says the PO arrives 20 Nov, the supplier email says 5 Dec, and the planner's Excel says 28 Nov (stale). The card shows the conflict, the rule used, the gap, the contract penalty exposure, and ranked actions: partial air expedite (feasible under the supplier agreement, fee shown) versus reallocating 200 kg from Project Gamma (which has slack, but the donor is affected).
+2. **"How long can we support 25 mm MS plate for Type B projects?"** (QF2). Units differ between ERP (kg) and the stores sheet (MT), part of the stock is on quality hold per a chat message, and a second project reserves some. Output: days of cover as a range with a stated consumption basis.
+3. **"Which projects are at risk in the next 30 days because of materials?"** (QF3). Ranked list, grouped by shared cause, with days to impact and penalty exposure.
+4. **"Is everything fine for Delta?"** (CH10) There are two Deltas. The system asks one clarifying question. Then a question about data we do not have, which it declines with a stated reason rather than guessing.
+
+## 9. Decision log (living)
+
+| # | Decision | Rationale | Revisit when |
+|---|---|---|---|
+| D1 | Question-answering assistant, not a nightly monitoring system | Matches the real interaction (leaders ask); far smaller to build well | A proactive mode is wanted after P3 |
+| D2 | Five source servers (SQL, Excel, Docs, Emails, Chat/Notes) + one calculation server | Mirrors real data landscape; keeps retrieval and arithmetic separate; small enough set to build well before widening | A source proves unnecessary or a 6th (e.g. scanned reports) is needed |
+| D3 | Typed tools before free SQL | Safer and easier to evaluate | Guarded SQL in P2 if time allows |
+| D4 | Planner-executor with explicit state machine; measure vs single agent | Needed for the story; avoids assuming multi-agent is better | Ablation shows no benefit |
+| D5 | Synthetic world with planted challenges and hidden truth | Gives exact ground truth for scoring | Real data becomes available |
+| D6 | As-of date in world config | Deterministic tests | n/a |
+| D7 | Conservative verdict when conflicts unresolved | Leaders prefer a warning to a false all-clear | Evidence of excess false alarms in eval |
+| D8 | React chat app as the primary UI, from P1 | The interaction is a conversation; a CLI alone undersells the product for a portfolio demo | n/a |
+| D9 | Prompt-injection handling deferred | Keep scope tight for now; FR-X3's general "treat text as data" rule still applies | Revisit once core QA loop is solid, before any real deployment |
+| D10 | `erp_database` stays SQLite, not MySQL | Considered switching (18 Oct session) because a MySQL client was used against the SQLite script by mistake. SQLite's file-based, zero-server nature is what makes `make data SEED=<n>` reproducible, portable and dependency-free (DR-G1, NFR-4, DEL-1's one-command setup); TR-5 already names Postgres, not MySQL, as the only sanctioned alternative. Fix was to point the tool/workflow at a SQLite file, not change the engine. | A real multi-user deployment is wanted (out of scope for v0.3, see `requirements.md` section 2) |
+
+## 10. How to use these files
+- `requirements.md`: the contract. Cite IDs (for example FR-R2, CH7) in tickets and commits.
+- `project.md`: story, architecture, plan. Update the decision log when a choice changes.
+- `instructions.md`: rules for building. Load it first in each development session.
+
+## 11. Portfolio checklist
+- [ ] README opens with the real problem and a 60-second demo GIF
+- [ ] `make setup && make data && make demo` works from a clean clone
+- [ ] Four flagship demos scripted and reproducible
+- [ ] Evaluation report with baselines, ablations, confidence intervals, failure analysis
+- [ ] "What did not work" section, with evidence
+- [ ] Domain interview notes and the changes they caused
+- [ ] Short video and write-up

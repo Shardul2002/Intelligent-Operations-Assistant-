@@ -1,0 +1,24 @@
+# Generated data - never commit; regenerate with `make data SEED=<n>` (instructions.md section 6)
+data/*
+!data/.gitkeep
+!data/truth/
+data/truth/*
+!data/truth/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Misc
+.DS_Store
+.env
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/

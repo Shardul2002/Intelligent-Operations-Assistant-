@@ -1,0 +1,17 @@
+# World clock and generator scope config (DR-G1, DR-G6).
+# The agent must read as_of from here and never use the real current date.
+
+as_of: "2026-10-19"   # synthetic "today" for the whole dataset
+
+# Scope knobs for this generator run. Start small (per instructions.md section 2:
+# "Build vertical slices... QF1 with SQL only") then raise num_projects toward the
+# full ~25/~300/~40 target in requirements.md section 7.1.
+scope:
+  num_projects: 4
+  num_materials: 25
+  num_suppliers: 8
+  num_stores: 3
+  bom_lines_per_project_min: 6
+  bom_lines_per_project_max: 14
+
+seed: 42
