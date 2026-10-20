@@ -24,6 +24,8 @@ CONFIG_PATH = REPO_ROOT / "configs/world.yaml"
 
 SOURCE_ID = "erp_sql"
 MAX_ROWS = 100  # size cap per call (MCP-C3)
+MAX_BULK_INPUT = 200  # max material_ids accepted per *_bulk call (~one project's BOM, requirements.md section 3)
+MAX_BULK_ROWS = 2000  # higher row cap for *_bulk calls, since the point is covering many materials at once
 
 
 def _as_of() -> str:
@@ -42,14 +44,16 @@ def _error(code: str, message: str) -> dict[str, Any]:
     return {"source_id": SOURCE_ID, "error": {"code": code, "message": message}}
 
 
-def _run(location: str, sql: str, params: tuple = (), *, empty_is_not_found: bool = False) -> dict[str, Any]:
+def _run(
+    location: str, sql: str, params: tuple = (), *, empty_is_not_found: bool = False, max_rows: int = MAX_ROWS,
+) -> dict[str, Any]:
     try:
         with _connect() as conn:
-            fetched = conn.execute(sql, params).fetchmany(MAX_ROWS + 1)
+            fetched = conn.execute(sql, params).fetchmany(max_rows + 1)
     except sqlite3.Error as exc:
         return _error("denied", f"database error: {exc}")
-    truncated = len(fetched) > MAX_ROWS
-    rows = [dict(r) for r in fetched[:MAX_ROWS]]
+    truncated = len(fetched) > max_rows
+    rows = [dict(r) for r in fetched[:max_rows]]
     if not rows:
         code = "not_found" if empty_is_not_found else "empty"
         return _error(code, f"no rows for {location}")
@@ -173,6 +177,47 @@ def get_reservations(material_id: str) -> dict[str, Any]:
         "FROM reservations r LEFT JOIN status_map s ON s.code = r.status AND s.domain = 'reservations.status' "
         "WHERE r.material_id = ? ORDER BY r.reservation_id",
         (material_id,),
+    )
+
+
+# ---- bulk variants (NFR-2: a ~100-line BOM must not cost 100+ tool calls) ---
+
+def get_stock_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Stock per store for MULTIPLE materials in one call. Use this instead of N calls
+    to get_stock when checking a whole BOM - one call per material does not scale past
+    a handful of materials (requirements.md section 3: projects average ~100 BOM lines).
+    Accepts up to 200 material_ids; extra ids beyond that are silently dropped - page by
+    calling again with the remainder."""
+    ids = material_ids[:MAX_BULK_INPUT]
+    if not ids:
+        return _error("empty", "material_ids must be non-empty")
+    placeholders = ",".join("?" for _ in ids)
+    return _run(
+        f"stock:materials=[{len(ids)} ids]",
+        "SELECT stock_id, store_id, material_id, qty_on_hand, qty_quality_hold, uom, "
+        f"last_updated, last_physical_count_date FROM stock WHERE material_id IN ({placeholders}) "
+        "ORDER BY material_id, store_id",
+        tuple(ids),
+        empty_is_not_found=True,
+        max_rows=MAX_BULK_ROWS,
+    )
+
+
+def get_reservations_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Active reservations for MULTIPLE materials in one call (CH13) - bulk counterpart
+    to get_reservations, same 200-material_id input cap as get_stock_bulk."""
+    ids = material_ids[:MAX_BULK_INPUT]
+    if not ids:
+        return _error("empty", "material_ids must be non-empty")
+    placeholders = ",".join("?" for _ in ids)
+    return _run(
+        f"reservations:materials=[{len(ids)} ids]",
+        "SELECT r.reservation_id, r.material_id, r.project_id, r.store_id, r.qty_reserved, r.uom, "
+        "COALESCE(s.canonical_value, r.status) AS status, r.last_updated "
+        "FROM reservations r LEFT JOIN status_map s ON s.code = r.status AND s.domain = 'reservations.status' "
+        f"WHERE r.material_id IN ({placeholders}) ORDER BY r.material_id, r.reservation_id",
+        tuple(ids),
+        max_rows=MAX_BULK_ROWS,
     )
 
 

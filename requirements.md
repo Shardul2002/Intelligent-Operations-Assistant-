@@ -245,7 +245,7 @@ Full column-level DDL: `src/mrc/mcp_servers/erp_sql/schema.sql`.
 
 | Server | Purpose | Tools (initial) | Notes |
 |---|---|---|---|
-| `erp_sql` [P0] | Transactional data | `list_tables`, `describe_table`, `get_project`, `get_bom`, `get_stock`, `get_reservations`, `get_open_pos`, `get_po_history`, `find_material`, `find_supplier` | Typed tools first. A guarded `run_readonly_sql` (SELECT only, allowlisted tables, row limit, timeout) is a P2 stretch |
+| `erp_sql` [P0] | Transactional data | `list_tables`, `describe_table`, `get_project`, `get_bom`, `get_stock`, `get_reservations`, `get_stock_bulk`, `get_reservations_bulk`, `get_open_pos`, `get_po_history`, `find_material`, `find_supplier` | Typed tools first. Bulk variants of `get_stock`/`get_reservations` take `material_ids: list[str]` so a whole BOM (~100 lines on average, section 3) doesn't cost one tool call per material (D11). A guarded `run_readonly_sql` (SELECT only, allowlisted tables, row limit, timeout) is a P2 stretch |
 | `excel_files` [P1] | Spreadsheets | `list_workbooks`, `get_sheet_metadata` (last modified, hidden sheets), `profile_sheet` (header rows, merged ranges, unit hints, date formats), `read_table`, `search_cells` | Profile before read; returns parse warnings |
 | `doc_store` [P1] | Contracts, agreements, specs | `search_docs`, `get_clauses`, `get_page`, `list_versions` | Hybrid keyword and embedding search; clause-aware chunking; returns document version and effective date; amendment linking |
 | `emails` [P2] | Supplier correspondence | `search_emails`, `get_thread`, `list_threads_for_po` | Returns raw thread text with metadata; claim extraction happens in the worker, not the server |
@@ -343,7 +343,7 @@ Gatekeeper → (clarify | abstain | continue) → Planner → parallel workers �
 - TR-6 [M] Config in YAML: as_of date, budgets, reconciliation rules, thresholds, unit conversions.
 - TR-7 [M] Deterministic evaluation mode: temperature 0, cached tool responses available for replay, fixed seeds.
 - TR-8 [M] Frontend: a React chat interface (the conversation is the primary surface) with a collapsible plan/trace panel and an evidence drawer per message. Backend exposes a typed API (FastAPI) that the React app calls; a CLI entry point is kept for scripted scenario runs and CI, but the React chat is the product surface, not an afterthought.
-- TR-9 [S] One-command setup and demo: `make setup`, `make data`, `make demo` (starts API + React dev server), `make eval`.
+- TR-9 [S] One-command setup and demo: `python tasks.py setup`, `python tasks.py data`, `python tasks.py demo` (starts API + React dev server), `python tasks.py eval`. (`tasks.py` substitutes for `make` per project.md D12; `demo` and `eval` are added once the components they run exist, P1+.)
 
 | ID | Non-functional requirement | Target |
 |---|---|---|

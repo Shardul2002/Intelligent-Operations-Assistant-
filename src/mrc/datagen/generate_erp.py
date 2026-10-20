@@ -352,9 +352,12 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--truth", type=Path, default=DEFAULT_TRUTH)
+    parser.add_argument("--seed", type=int, default=None, help="Override the seed in configs/world.yaml (DR-G1)")
     args = parser.parse_args()
 
     world = load_world(args.config)
+    if args.seed is not None:
+        world.seed = args.seed
     generate(world, args.db, args.truth)
 
 

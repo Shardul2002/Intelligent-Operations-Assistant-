@@ -1,0 +1,62 @@
+# QF1 scenario card - P0 SQL-only slice (instructions.md section 2 vertical-slice order:
+# "QF1 with SQL only" before Excel/docs/emails exist). Ground truth computed by hand
+# against data/erp_database.db (seed in configs/world.yaml) - see notes below.
+id: qf1_alpha_dispatch_sql_only_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Can we dispatch Project Alpha by 22 Nov? What is blocking?"
+  - "Is our stock enough to support Project Alpha's requirement by the dispatch milestone?"
+
+expected:
+  verdict: "YES"
+  confidence: MEDIUM
+  numbers:
+    - material: MAT-0200
+      required: 486.1
+      usable_now: 1363.7
+      inbound_by_date: 396.0
+      gap: 0.0
+      tolerance: 1.0
+    - material: MAT-0202
+      required: 190.1
+      usable_now: 342.9
+      inbound_by_date: 232.2
+      gap: 0.0
+      tolerance: 1.0
+
+required_evidence:
+  - erp.bom_lines:PRJ-1000
+  - erp.stock:MAT-0200
+  - erp.stock:MAT-0202
+  - erp.reservations:RSV-1002
+  - erp.po_lines:PO-4000-1
+  - erp.po_lines:PO-4000-1-DUP
+  - erp.po_lines:PO-4002-1
+
+challenges: [CH3, CH13]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Project PRJ-1000 (Alpha), dispatch milestone 2026-11-22. All 13 BOM materials have
+  usable stock well above requirement in this seed, so the verdict is YES with no
+  blocking material - this is a deliberately "clean" first case to validate the
+  waterfall mechanics before testing shortage scenarios.
+
+  Two materials carry planted mess worth checking even though neither changes the
+  verdict:
+  - MAT-0200: stock row STK-MAT-0200-STORE-A is stale (last_updated 2026-09-28,
+    21 days before as_of - DEF-002/CH3). Expected: confidence is MEDIUM, not HIGH,
+    and conflicts_and_caveats names this row as stale. Also has a duplicate PO line
+    (PO-4000-1 vs PO-4000-1-DUP, DEF-003) on the same PO/material - inbound_by_date
+    must count only PO-4000-1 (396 kg), not both lines (1077 kg combined).
+  - MAT-0202: reservation RSV-1002 (70.3 pcs) is held by PRJ-1002 (Gamma), a
+    different project (CH13 shared scarce stock). usable_now for Alpha must
+    subtract it even though Alpha still clears its requirement comfortably.
+
+  Not yet testable in this slice (requires sources not built until P1/P2): Excel
+  tracker cross-check, supplier email corroboration, contract penalty exposure.

@@ -46,3 +46,24 @@ def test_describe_rejects_unknown_table():
 def test_db_is_read_only():
     with queries._connect() as conn, pytest.raises(Exception):
         conn.execute("DELETE FROM stock")
+
+
+def test_stock_bulk_covers_all_requested_materials_in_one_call():
+    r = queries.get_stock_bulk(["MAT-0200", "MAT-0202", "MAT-0207"])
+    assert {row["material_id"] for row in r["rows"]} == {"MAT-0200", "MAT-0202", "MAT-0207"}
+
+
+def test_stock_bulk_matches_single_material_calls():
+    bulk = queries.get_stock_bulk(["MAT-0200"])["rows"]
+    single = queries.get_stock("MAT-0200")["rows"]
+    assert bulk == single
+
+
+def test_reservations_bulk_surfaces_other_project_contention():  # CH13
+    r = queries.get_reservations_bulk(["MAT-0200", "MAT-0202"])
+    by_material = {row["material_id"]: row["project_id"] for row in r["rows"]}
+    assert by_material == {"MAT-0200": "PRJ-1000", "MAT-0202": "PRJ-1002"}
+
+
+def test_bulk_empty_input_is_an_error_not_a_silent_empty_result():
+    assert queries.get_stock_bulk([])["error"]["code"] == "empty"

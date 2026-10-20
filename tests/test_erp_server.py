@@ -9,7 +9,8 @@ from mcp.client.stdio import stdio_client
 
 EXPECTED_TOOLS = {
     "list_tables", "describe_table", "find_project", "find_material", "find_supplier",
-    "get_project", "get_bom", "get_stock", "get_reservations", "get_open_pos", "get_po_history",
+    "get_project", "get_bom", "get_stock", "get_reservations", "get_stock_bulk",
+    "get_reservations_bulk", "get_open_pos", "get_po_history",
 }
 
 

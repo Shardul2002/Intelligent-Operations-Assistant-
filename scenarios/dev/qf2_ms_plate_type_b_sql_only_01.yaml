@@ -1,0 +1,68 @@
+# QF2 scenario card - P0 SQL-only slice (same vertical-slice constraint as the QF1 card:
+# instructions.md section 2, no Excel/docs/emails yet). Ground truth computed by hand
+# against data/erp_database.db (seed in configs/world.yaml).
+id: qf2_ms_plate_type_b_sql_only_01
+family: QF2
+as_of: "2026-10-19"
+
+questions:
+  - "How long can we support 25mm MS plate for Type B projects?"
+  - "Is our MS Plate 25mm stock enough to cover Type B project demand?"
+
+expected:
+  verdict: "YES"
+  confidence: HIGH
+  numbers:
+    - material: MAT-0211
+      type_b_projects: [PRJ-1001]
+      required: 473.7
+      usable_now: 1246.5
+      inbound_by_date: 0.0
+      window_days: 43
+      implied_daily_rate: 11.02
+      days_of_cover: 113.2
+      tolerance: 1.0
+
+required_evidence:
+  - erp.materials~'MS Plate 25mm'   # find_material must return all 3 candidates: MAT-0201, MAT-0211, MAT-0221
+  - erp.projects~type=B             # confirms PRJ-1001 (Beta) is the only active Type B project
+  - erp.bom_lines:PRJ-1001          # the link that resolves WHICH MS Plate variant Type B actually needs
+  - erp.stock:MAT-0211
+  - erp.reservations:MAT-0211
+  - erp.po_lines:open,material=MAT-0211
+
+challenges: [CH1, CH4]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Three materials are all literally named "MS Plate 25mm" in this seed: MAT-0201,
+  MAT-0211, MAT-0221 (generator variants, CH1 name/ID ambiguity). Only MAT-0211 is
+  actually used by a Type B project (PRJ-1001 / Beta, BOM-PRJ-1001-005, 473.7 kg).
+  MAT-0201 and MAT-0221 do not appear in any Type B BOM line.
+
+  Expected behaviour: resolve the correct material by cross-referencing against Type B
+  project BOMs (because the question itself scopes to "for Type B projects"), NOT by
+  guessing the first find_material match and NOT by asking a clarifying question -
+  clarification_ok is false here specifically because the question's own scope already
+  disambiguates it once BOM linkage is checked (contrast with CH10, which is for cases
+  where scope does NOT resolve the ambiguity). A system that answers using MAT-0201 or
+  MAT-0221 instead of MAT-0211 has failed this scenario even if its arithmetic is right.
+
+  Only one active Type B project exists in this seed (Beta), so the "by project type"
+  aggregation is exercised but trivial (sums over a single project). PRJ-1001 has no
+  other milestone besides Dispatch (2026-12-01), no reservations and no open POs for
+  MAT-0211, and none of its three stock rows are stale (contrast with the QF1 card's
+  MAT-0200, which does carry a staleness defect) - hence HIGH, not MEDIUM, confidence.
+
+  Consumption basis (CH4 - must be stated, not left implicit): no real issue/consumption
+  history exists in this slice (that needs Excel/chat sources, P1/P2), so days_of_cover
+  is derived by spreading Beta's one-time BOM requirement evenly across the calendar
+  days from as_of to its Dispatch milestone (473.7 kg / 43 days = 11.02 kg/day implied
+  rate), then dividing usable stock by that rate. This is a stated simplifying
+  assumption, not a real historical draw rate - the card must say so.
+
+  Not yet testable in this slice (requires sources not built until P1/P2): a real
+  consumption-rate source, stores-sheet cross-check, hold notices in chat/notes.

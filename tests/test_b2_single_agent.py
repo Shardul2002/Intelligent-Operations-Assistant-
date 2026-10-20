@@ -1,0 +1,36 @@
+"""Tests the MCP tool-discovery wiring only - no OpenRouter API key needed/used,
+so this runs free and deterministic in CI. The LLM loop itself (run/run_sync) is
+exercised manually via `python -m mrc.baselines.run_scenario`, not in CI, since it
+costs money and is non-deterministic without a cached-tool-response replay mode
+(TR-7, not built yet).
+"""
+
+import asyncio
+from contextlib import AsyncExitStack
+
+from mrc.baselines.b2_single_agent import _discover_tools
+
+
+async def _discover():
+    async with AsyncExitStack() as stack:
+        return await _discover_tools(stack)
+
+
+def test_discovers_erp_sql_tools_with_qualified_names_and_schemas():
+    sessions, oa_tools, tool_index = asyncio.run(_discover())
+
+    assert set(sessions) == {"erp_sql"}
+
+    names = {t["function"]["name"] for t in oa_tools}
+    assert "erp_sql__get_bom" in names
+    assert "erp_sql__find_project" in names
+    assert "erp_sql__get_stock_bulk" in names
+    assert "erp_sql__get_reservations_bulk" in names
+
+    for tool in oa_tools:
+        assert tool["type"] == "function"
+        fn = tool["function"]
+        assert fn["description"], f"{fn['name']} has no description"
+        assert "properties" in fn["parameters"]
+
+    assert tool_index["erp_sql__get_bom"] == ("erp_sql", "get_bom")

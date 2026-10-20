@@ -70,6 +70,21 @@ def get_reservations(material_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+def get_stock_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Stock per store for MULTIPLE materials in one call (up to 200 ids). Use this instead
+    of calling get_stock once per material when checking a whole BOM - a ~100-line BOM
+    should cost a handful of tool calls, not one hundred."""
+    return queries.get_stock_bulk(material_ids)
+
+
+@mcp.tool()
+def get_reservations_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Stock reservations for MULTIPLE materials in one call (up to 200 ids), across all
+    projects. Bulk counterpart to get_reservations - use for whole-BOM checks."""
+    return queries.get_reservations_bulk(material_ids)
+
+
+@mcp.tool()
 def get_open_pos(material_id: str) -> dict[str, Any]:
     """Open purchase order lines for a material: qty ordered, qty received so far, promised date.
     Rows are raw ERP; possible duplicate lines are not removed."""

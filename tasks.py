@@ -1,0 +1,52 @@
+"""Project task runner - a Windows-friendly substitute for the Makefile originally
+specified in project.md's repo layout (`make` is not installed on the dev machine;
+see the decision log, project.md section 9, D12).
+
+Usage:
+    python tasks.py setup              # install the project + dev dependencies
+    python tasks.py data               # regenerate data/erp_database.db from configs/world.yaml
+    python tasks.py data --seed 7      # same, overriding the configured seed (DR-G1)
+    python tasks.py test               # run the test suite
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+
+
+def setup() -> None:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-e", ".[dev]"], check=True)
+
+
+def data(seed: int | None) -> None:
+    cmd = [sys.executable, "-m", "mrc.datagen.generate_erp", "--config", "configs/world.yaml"]
+    if seed is not None:
+        cmd += ["--seed", str(seed)]
+    subprocess.run(cmd, check=True)
+
+
+def test() -> None:
+    subprocess.run([sys.executable, "-m", "pytest", "tests/"], check=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="task", required=True)
+    sub.add_parser("setup", help="Install the project and dev dependencies")
+    data_parser = sub.add_parser("data", help="Regenerate data/erp_database.db from configs/world.yaml")
+    data_parser.add_argument("--seed", type=int, default=None, help="Override configs/world.yaml's seed")
+    sub.add_parser("test", help="Run the test suite")
+    args = parser.parse_args()
+
+    if args.task == "setup":
+        setup()
+    elif args.task == "data":
+        data(args.seed)
+    elif args.task == "test":
+        test()
+
+
+if __name__ == "__main__":
+    main()
