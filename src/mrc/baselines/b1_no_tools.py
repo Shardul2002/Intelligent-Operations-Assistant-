@@ -4,18 +4,13 @@ reference. No MCP, no erp_sql, nothing: just the question against the model's ow
 tool access and structure actually earn their keep (instructions.md section 7: "report
 where the simple baseline wins - that is a finding, not an embarrassment").
 
-LLM access goes through OpenRouter's OpenAI-compatible API (TR-2), same as B2.
+LLM access goes through a shared OpenAI-compatible client (mrc.baselines.llm_client,
+TR-2) so the provider/model can be swapped without touching this file, same as B2.
 """
 
 from __future__ import annotations
 
-import os
-
-from openai import OpenAI
-
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-MODEL = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-5")  # TR-2: record in every trace
-MAX_TOKENS = 600
+from mrc.baselines import llm_client
 
 SYSTEM_PROMPT = """You are asked a question about a specific company's materials,
 projects, stock and purchase orders. You have NO access to that company's data and no
@@ -27,13 +22,14 @@ access to the actual data.
 
 
 def run(question: str) -> str:
-    client = OpenAI(base_url=OPENROUTER_BASE_URL, api_key=os.environ["OPENROUTER_API_KEY"])
+    client = llm_client.client()
     response = client.chat.completions.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
+        model=llm_client.model(),
+        max_tokens=llm_client.max_tokens(),
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": question},
         ],
+        extra_body=llm_client.extra_body(),
     )
     return response.choices[0].message.content or ""

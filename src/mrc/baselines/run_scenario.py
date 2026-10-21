@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import yaml
@@ -22,6 +23,7 @@ from mrc.baselines.b2_single_agent import run_sync as run_b2
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows console default (cp1252) chokes on model output
     load_dotenv()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path, help="Path to a scenario card YAML file")

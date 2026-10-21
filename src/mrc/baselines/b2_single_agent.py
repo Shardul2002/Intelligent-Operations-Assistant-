@@ -11,16 +11,15 @@ Known, expected baseline weaknesses (do not "fix" these - they are what B2 measu
 - No Reconciler, so conflicting values are resolved silently, if at all.
 - No Verifier, so unsupported claims are not caught.
 
-LLM access goes through OpenRouter's OpenAI-compatible API (TR-2: thin, swappable
-interface) rather than a vendor SDK directly, so MODEL is an OpenRouter model id
-(e.g. "anthropic/claude-sonnet-5"), not a raw Anthropic model name.
+LLM access goes through a shared OpenAI-compatible client (mrc.baselines.llm_client,
+TR-2: thin, swappable interface) rather than a vendor SDK directly, so MODEL comes from
+whichever provider LLM_PROVIDER selects (Groq, OpenRouter, ...), not a raw vendor name.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -28,12 +27,10 @@ from typing import Any
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from openai import OpenAI
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-MODEL = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-5")  # TR-2: record in every trace
+from mrc.baselines import llm_client
+
 MAX_TOOL_CALLS = 25  # NFR-2 hard cap
-MAX_TOKENS = 600  # most turns are a short tool call; the final answer is capped ~150 words (FR-O2)
 
 SYSTEM_PROMPT = """You are a materials-readiness assistant for an operations leader.
 Answer only from tool results - never invent a project, material, quantity or date.
@@ -62,10 +59,6 @@ class B2Result:
     answer: str
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     stop_reason: str = ""
-
-
-def _client() -> OpenAI:
-    return OpenAI(base_url=OPENROUTER_BASE_URL, api_key=os.environ["OPENROUTER_API_KEY"])
 
 
 async def _discover_tools(
@@ -107,7 +100,7 @@ async def run(question: str) -> B2Result:
     async with AsyncExitStack() as stack:
         sessions, oa_tools, tool_index = await _discover_tools(stack)
 
-        client = _client()
+        client = llm_client.client()
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": question},
@@ -116,10 +109,11 @@ async def run(question: str) -> B2Result:
 
         for _ in range(MAX_TOOL_CALLS):
             response = client.chat.completions.create(
-                model=MODEL,
-                max_tokens=MAX_TOKENS,
+                model=llm_client.model(),
+                max_tokens=llm_client.max_tokens(),
                 tools=oa_tools,
                 messages=messages,
+                extra_body=llm_client.extra_body(),
             )
             choice = response.choices[0]
             message = choice.message
