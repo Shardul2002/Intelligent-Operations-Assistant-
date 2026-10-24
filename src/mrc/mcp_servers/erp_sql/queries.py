@@ -121,6 +121,21 @@ def find_project(query: str) -> dict[str, Any]:
     )
 
 
+def list_projects(project_type: str | None = None) -> dict[str, Any]:
+    """All projects, or only those of one project type ('A', 'B' or 'C'). Use for 'Type B projects'
+    questions instead of fuzzy-matching a name."""
+    where, params = ("WHERE p.project_type = ? ", (project_type,)) if project_type else ("", ())
+    return _run(
+        f"projects:type={project_type or 'all'}",
+        "SELECT p.project_id, p.name, p.alias_names, p.project_type, p.customer_name, p.contract_id, "
+        "COALESCE(m.canonical_value, p.status) AS status "
+        "FROM projects p LEFT JOIN status_map m ON m.code = p.status AND m.domain = 'projects.status' "
+        f"{where}ORDER BY p.project_id",
+        params,
+        empty_is_not_found=True,
+    )
+
+
 # ---- project data -----------------------------------------------------------
 
 def get_project(project_id: str) -> dict[str, Any]:
@@ -221,18 +236,38 @@ def get_reservations_bulk(material_ids: list[str]) -> dict[str, Any]:
     )
 
 
+_OPEN_PO_SELECT = (
+    "SELECT l.po_line_id, l.po_id, l.material_id, po.supplier_id, l.qty_ordered, l.uom, l.promised_date, "
+    "COALESCE(SUM(g.qty_received), 0) AS qty_received, l.last_updated "
+    "FROM po_lines l JOIN purchase_orders po ON po.po_id = l.po_id "
+    "LEFT JOIN goods_receipts g ON g.po_line_id = l.po_line_id "
+    "LEFT JOIN status_map s ON s.code = l.status AND s.domain = 'po_lines.status' "
+)
+
+
 def get_open_pos(material_id: str) -> dict[str, Any]:
     """Open PO lines for a material, with qty already received. Duplicates are NOT removed."""
     return _run(
         f"po_lines:open,material={material_id}",
-        "SELECT l.po_line_id, l.po_id, po.supplier_id, l.qty_ordered, l.uom, l.promised_date, "
-        "COALESCE(SUM(g.qty_received), 0) AS qty_received, l.last_updated "
-        "FROM po_lines l JOIN purchase_orders po ON po.po_id = l.po_id "
-        "LEFT JOIN goods_receipts g ON g.po_line_id = l.po_line_id "
-        "LEFT JOIN status_map s ON s.code = l.status AND s.domain = 'po_lines.status' "
-        "WHERE l.material_id = ? AND COALESCE(s.canonical_value, l.status) = 'OPEN' "
+        _OPEN_PO_SELECT + "WHERE l.material_id = ? AND COALESCE(s.canonical_value, l.status) = 'OPEN' "
         "GROUP BY l.po_line_id ORDER BY l.promised_date",
         (material_id,),
+    )
+
+
+def get_open_pos_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Open PO lines for MULTIPLE materials in one call - bulk counterpart to get_open_pos (same
+    200-id cap as the other bulk tools). Duplicates are NOT removed."""
+    ids = material_ids[:MAX_BULK_INPUT]
+    if not ids:
+        return _error("empty", "material_ids must be non-empty")
+    placeholders = ",".join("?" for _ in ids)
+    return _run(
+        f"po_lines:open,materials=[{len(ids)} ids]",
+        _OPEN_PO_SELECT + f"WHERE l.material_id IN ({placeholders}) AND COALESCE(s.canonical_value, l.status) = 'OPEN' "
+        "GROUP BY l.po_line_id ORDER BY l.material_id, l.promised_date",
+        tuple(ids),
+        max_rows=MAX_BULK_ROWS,
     )
 
 

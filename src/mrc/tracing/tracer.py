@@ -56,6 +56,8 @@ def describe_result(result: str) -> tuple[str, bool]:
     if isinstance(data, dict) and "error" in data:
         err = data["error"]
         code = err.get("code", "error") if isinstance(err, dict) else "error"
+        if code == "empty":  # a valid query with no rows (e.g. no reservations) is an answer, not a failure
+            return "empty (no rows)", True
         return f"ERROR {code}", False
     if isinstance(data, dict) and "count" in data:
         return f"{data['count']} rows", True
@@ -212,15 +214,18 @@ class Tracer:
                    span=self._child_span(s, "llm", upcoming), parent=s.span if s else None,
                    reason=reason, wait_s=round(wait_s, 2), retry=attempt)
 
-    def tool_call(self, *, server: str, tool: str, args: dict[str, Any], result: str, latency_s: float) -> None:
+    def tool_call(self, *, server: str, tool: str, args: dict[str, Any], result: str, latency_s: float) -> str:
+        """Log one tool call; returns its span name, so evidence can point back at it."""
         s = self._stage()
         n = self._bump("tool")
+        span = self._child_span(s, "tool", n)
         outcome, ok = describe_result(result)
         arg_text = ", ".join(f"{k}={v!r}" for k, v in args.items())
         self._emit("tool_call", f"{server}.{tool}({_short(arg_text, 60)}) -> {outcome}",
-                   span=self._child_span(s, "tool", n), parent=s.span if s else None,
+                   span=span, parent=s.span if s else None,
                    server=server, tool=tool, args=args, ok=ok, size=len(result), latency_s=round(latency_s, 3),
                    detail={"result": result})
+        return span
 
     def replan(self, reason: str, *, detail: Any = None) -> None:
         self._emit("replan", f"replan: {reason}", reason=reason, **({"detail": detail} if detail is not None else {}))

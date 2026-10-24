@@ -1,0 +1,36 @@
+trace 2026-10-24_2354_qf1_alpha_penalty_sql_docs_01_b4   [ok]
+question: If Project Alpha dispatches three weeks late, what late-delivery penalty do we owe?
+system: b4   scenario: qf1_alpha_penalty_sql_docs_01   model: openai/gpt-oss-20b
+
+   0.0s  setup.1              Started 4 MCP servers (4.2s) decision: continue
+   4.2s  gatekeeper.1         penalty_exposure for PRJ-1000 (1.4s) decision: continue
+   5.5s    llm_1              LLM call 1: stop, 315 in / 127 out tokens, 1.3s
+   5.5s    tool_1             erp_sql.find_project(query='Alpha') -> 1 rows
+   5.5s    tool_2             erp_sql.get_project(project_id='PRJ-1000') -> 1 rows
+   5.5s  planner.1            Planned 4 steps: erp_sql x2, doc_store x2 (5.3s) decision: continue
+  10.9s    llm_1              LLM call 1: stop, 951 in / 568 out tokens, 5.3s
+  10.9s  worker_erp_sql.1     2 tool calls (0 errors) -> 15 evidence items (3.7s) decision: continue
+  12.4s    llm_1              LLM call 1: tool_calls, 1153 in / 89 out tokens, 1.5s
+  12.4s    tool_1             erp_sql.get_project(project_id='PRJ-1000') -> 1 rows
+  13.6s    llm_2              LLM call 2: tool_calls, 1341 in / 30 out tokens, 1.2s
+  13.6s    tool_2             erp_sql.get_bom(project_id='PRJ-1000') -> 13 rows
+  14.6s    llm_3              LLM call 3: stop, 2718 in / 69 out tokens, 1.0s
+  14.6s  worker_doc_store.1   2 tool calls (0 errors) -> 19 evidence items (98.0s) decision: continue
+  15.3s    llm_1              LLM call 1: tool_calls, 838 in / 68 out tokens, 0.7s
+  15.4s    tool_1             doc_store.list_versions(contract_id='CTR-PRJ-1000') -> 2 rows
+  15.5s    llm_2              [retry] retry 1: 429 rate limited, waiting 12.0s
+  27.8s    llm_2              LLM call 2: tool_calls, 1171 in / 38 out tokens, 0.4s
+  27.9s    tool_2             doc_store.get_clauses(clause=None, contract_id='CTR-PRJ-1000', governing_only=F...)...
+  28.0s    llm_3              [retry] retry 1: 429 rate limited, waiting 12.0s
+  47.2s    llm_3              [retry] retry 2: timeout, waiting 4.0s
+  70.8s    llm_3              [retry] retry 3: connection error, waiting 8.0s
+  94.4s    llm_3              [retry] retry 4: connection error, waiting 16.0s
+ 112.6s    llm_3              LLM call 3: stop, 3284 in / 18 out tokens, 2.2s
+ 112.6s  reconciler.1         0 conflicts, 0 caveats (0.0s) decision: continue
+ 112.6s  calculator.1         Verdict N/A; 1 supply_calc calls (0.0s) decision: continue
+ 112.6s    tool_1             supply_calc.contract_penalty(contract_value=24000000.0, weeks_late=3, currency='INR...
+ 112.6s  composer.1           Wrote a headline and 3 bullets (1.8s) decision: continue
+ 114.4s    llm_1              LLM call 1: stop, 550 in / 885 out tokens, 1.8s
+ 114.4s  verifier.1           Every number and date in the wording traces to a result (0.0s) decision: continue
+
+TOTAL 115.0s | stages 9 | llm calls 9 | llm retries 5 | tool calls 7 (0 errors, 1 repeated) | replans 0 | repairs 0 | tokens 12,321 in / 1,892 out

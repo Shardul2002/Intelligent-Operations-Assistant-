@@ -67,3 +67,20 @@ def test_reservations_bulk_surfaces_other_project_contention():  # CH13
 
 def test_bulk_empty_input_is_an_error_not_a_silent_empty_result():
     assert queries.get_stock_bulk([])["error"]["code"] == "empty"
+
+
+def test_list_projects_by_type_and_all():
+    assert [r["project_id"] for r in queries.list_projects("B")["rows"]] == ["PRJ-1001"]
+    assert queries.list_projects()["count"] == 4
+    assert queries.list_projects("Z")["error"]["code"] == "not_found"
+    row = queries.list_projects("A")["rows"][0]
+    assert row["contract_id"].startswith("CTR-") and row["status"] == "ACTIVE"
+
+
+def test_open_pos_bulk_matches_single_calls_and_carries_material_id():
+    ids = ["MAT-0200", "MAT-0202"]
+    bulk = queries.get_open_pos_bulk(ids)["rows"]
+    single = [r for m in ids for r in queries.get_open_pos(m)["rows"]]
+    assert sorted(r["po_line_id"] for r in bulk) == sorted(r["po_line_id"] for r in single)
+    assert {r["material_id"] for r in bulk} == set(ids)
+    assert queries.get_open_pos_bulk([])["error"]["code"] == "empty"

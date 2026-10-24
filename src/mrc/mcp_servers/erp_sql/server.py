@@ -46,6 +46,13 @@ def find_supplier(query: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+def list_projects(project_type: str | None = None) -> dict[str, Any]:
+    """All projects, or only those of one project type ('A', 'B' or 'C'), with contract id and status.
+    Use this for 'Type B projects' questions; do not guess project names."""
+    return queries.list_projects(project_type)
+
+
+@mcp.tool()
 def get_project(project_id: str) -> dict[str, Any]:
     """Project header with its milestones and due dates. Needs an exact project_id."""
     return queries.get_project(project_id)
@@ -89,6 +96,14 @@ def get_open_pos(material_id: str) -> dict[str, Any]:
     """Open purchase order lines for a material: qty ordered, qty received so far, promised date.
     Rows are raw ERP; possible duplicate lines are not removed."""
     return queries.get_open_pos(material_id)
+
+
+@mcp.tool()
+def get_open_pos_bulk(material_ids: list[str]) -> dict[str, Any]:
+    """Open PO lines for MULTIPLE materials in one call (up to 200 ids), each with qty_ordered and
+    qty_received so the unreceived remainder is the real inbound. Use instead of get_open_pos once per
+    material when checking a whole BOM. Duplicate-looking lines are NOT removed."""
+    return queries.get_open_pos_bulk(material_ids)
 
 
 @mcp.tool()

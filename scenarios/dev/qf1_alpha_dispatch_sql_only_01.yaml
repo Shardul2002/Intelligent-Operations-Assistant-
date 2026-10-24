@@ -16,13 +16,13 @@ expected:
     - material: MAT-0200
       required: 486.1
       usable_now: 1363.7
-      inbound_by_date: 396.0
+      inbound_by_date: 224.9   # corrected 2026-10-24: PO-4000-1 ordered 396.0 less 171.1 already received (was 396.0)
       gap: 0.0
       tolerance: 1.0
     - material: MAT-0202
       required: 190.1
       usable_now: 342.9
-      inbound_by_date: 232.2
+      inbound_by_date: 80.1    # corrected 2026-10-24: PO-4002-1 ordered 232.2 less 152.1 already received (was 232.2)
       gap: 0.0
       tolerance: 1.0
 
@@ -53,7 +53,14 @@ notes: >
     21 days before as_of - DEF-002/CH3). Expected: confidence is MEDIUM, not HIGH,
     and conflicts_and_caveats names this row as stale. Also has a duplicate PO line
     (PO-4000-1 vs PO-4000-1-DUP, DEF-003) on the same PO/material - inbound_by_date
-    must count only PO-4000-1 (396 kg), not both lines (1077 kg combined).
+    must count only PO-4000-1's unreceived remainder (396.0 ordered - 171.1 received =
+    224.9 kg), not both lines (224.9 + 681.0 = 905.9 kg combined).
+
+  Correction (2026-10-24): inbound_by_date originally used the full ordered quantity
+  (396.0 and 232.2), ignoring goods already received (171.1 and 152.1). Inbound is the
+  UNRECEIVED remainder of open PO lines (requirements.md FR-C2; get_open_pos returns
+  qty_received for this reason), which is 224.9 and 80.1. The verdict (YES) and every
+  other number are unchanged: both materials clear their requirement either way.
   - MAT-0202: reservation RSV-1002 (70.3 pcs) is held by PRJ-1002 (Gamma), a
     different project (CH13 shared scarce stock). usable_now for Alpha must
     subtract it even though Alpha still clears its requirement comfortably.

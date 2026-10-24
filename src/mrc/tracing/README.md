@@ -63,7 +63,7 @@ exist). Concatenate to rebuild any call's full input.
 | `stage_end` | The stage finishes: summary, `decision`, `reason`, duration; its full output is in `detail` |
 | `llm_call` | One successful LLM request: tokens, latency, finish reason; messages and response in `detail` |
 | `llm_retry` | An LLM request failed and will be retried: reason (e.g. 429), wait, which retry |
-| `tool_call` | One MCP tool call: server, tool, args, latency, size, `ok`; the full result in `detail` |
+| `tool_call` | One MCP tool call: server, tool, args, latency, size, `ok` (false for an error result; an `empty` result - no rows - is still ok); the full result in `detail` |
 | `replan` | The orchestrator went back to the Planner, and why |
 | `repair` | A stage output was rejected (e.g. by the Verifier) and is being redone, and why |
 | `error` | Something failed: type, message, whether the run recovered |

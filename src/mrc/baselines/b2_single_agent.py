@@ -27,10 +27,11 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
 
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
 from mrc.baselines import llm_client
+from mrc.mcp_servers.registry import SERVERS
 from mrc.tracing import llm as traced_llm
 from mrc.tracing.tracer import Tracer
 
@@ -44,15 +45,6 @@ and which tool results they came from. If data is missing or a tool returns an e
 say so rather than guessing. Today's "as_of" date comes from tool results, not from
 you; never assume the real calendar date.
 """
-
-# One stdio MCP server per source.
-SERVERS: dict[str, StdioServerParameters] = {
-    "erp_sql": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.erp_sql.server"]),
-    "excel_files": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.excel_files.server"]),
-    "supply_calc": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.supply_calc.server"]),
-    "doc_store": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.doc_store.server"]),
-}
-
 
 @dataclass
 class ToolCallRecord:

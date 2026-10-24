@@ -1,0 +1,28 @@
+# Agent configuration (requirements.md section 7, TR-6). No magic numbers in code.
+
+prompt_versions:        # recorded in every trace
+  gatekeeper: g-v1
+  planner: p-v1
+  worker: w-v1
+  composer: c-v1
+
+budget:
+  max_tool_calls: 40       # whole query, all workers (FR-P5, NFR-2)
+  max_worker_rounds: 6     # LLM rounds one worker may take
+  max_replans: 2           # FR-P4
+
+# Sources a plan MUST include for each intent. A plan that skips one is rejected before any tool runs.
+# (B2 answered stock questions from SQL alone and never opened the stores sheets.)
+required_sources:
+  dispatch_readiness: [erp_sql, excel_files]
+  runway: [erp_sql, excel_files]
+  penalty_exposure: [erp_sql, doc_store]
+
+# Freshness (days before as_of). ERP rows carry a last_updated stamp; physical counts are older by nature.
+stale_record_after_days: 7
+stale_count_after_days: 30
+
+# Two open lines on the same PO for the same material and promised date are treated as a possible
+# duplicate: the later line is left out of inbound (conservative) and the conflict is listed.
+tolerance:
+  quantity: 0.05           # kg/pcs difference below which two sources "agree"
