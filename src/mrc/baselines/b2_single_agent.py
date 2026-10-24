@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -56,6 +57,7 @@ class ToolCallRecord:
     tool: str
     args: dict[str, Any]
     result: str
+    latency_s: float = 0.0
 
 
 @dataclass
@@ -63,6 +65,9 @@ class B2Result:
     answer: str
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     stop_reason: str = ""
+    llm_calls: int = 0
+    prompt_tokens: int = 0  # summed over every LLM call; 0 if the provider reports no usage
+    completion_tokens: int = 0
 
 
 async def _discover_tools(
@@ -110,6 +115,7 @@ async def run(question: str) -> B2Result:
             {"role": "user", "content": question},
         ]
         calls: list[ToolCallRecord] = []
+        llm_calls = prompt_tokens = completion_tokens = 0
 
         for _ in range(MAX_TOOL_CALLS):
             response = client.chat.completions.create(
@@ -119,11 +125,18 @@ async def run(question: str) -> B2Result:
                 messages=messages,
                 extra_body=llm_client.extra_body(),
             )
+            llm_calls += 1
+            if response.usage:
+                prompt_tokens += response.usage.prompt_tokens or 0
+                completion_tokens += response.usage.completion_tokens or 0
             choice = response.choices[0]
             message = choice.message
 
             if not message.tool_calls:
-                return B2Result(answer=message.content or "", tool_calls=calls, stop_reason=choice.finish_reason)
+                return B2Result(
+                    answer=message.content or "", tool_calls=calls, stop_reason=choice.finish_reason,
+                    llm_calls=llm_calls, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                )
 
             messages.append({
                 "role": "assistant",
@@ -134,15 +147,19 @@ async def run(question: str) -> B2Result:
             for tc in message.tool_calls:
                 server_name, real_name = tool_index[tc.function.name]
                 args = json.loads(tc.function.arguments or "{}")
+                started = time.perf_counter()
                 result = await sessions[server_name].call_tool(real_name, args)
+                latency = time.perf_counter() - started
                 payload = result.content[0].text if result.content else ""
-                calls.append(ToolCallRecord(server=server_name, tool=real_name, args=args, result=payload))
+                calls.append(ToolCallRecord(server=server_name, tool=real_name, args=args, result=payload,
+                                            latency_s=round(latency, 3)))
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": payload})
 
         return B2Result(
             answer="[budget exceeded: stopped after max tool calls without a final answer]",
             tool_calls=calls,
             stop_reason="budget_exceeded",
+            llm_calls=llm_calls, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
         )
 
 
