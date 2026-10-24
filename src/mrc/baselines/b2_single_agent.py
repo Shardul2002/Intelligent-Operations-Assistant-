@@ -2,7 +2,7 @@
 plain ReAct loop - no Planner, Reconciler, Composer or Verifier. Measures whether that
 structure (B4) earns its keep over a raw tool-using agent (project.md D4).
 
-Wired up so far in SERVERS below: `erp_sql` (P0), `excel_files` and `supply_calc` (P1), in
+Wired up so far in SERVERS below: `erp_sql` (P0), `excel_files`, `supply_calc` and `doc_store` (P1), in
 vertical-slice order (instructions.md section 2). Add one entry per MCP server as it
 is built; nothing else about this loop needs to change.
 
@@ -46,6 +46,7 @@ SERVERS: dict[str, StdioServerParameters] = {
     "erp_sql": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.erp_sql.server"]),
     "excel_files": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.excel_files.server"]),
     "supply_calc": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.supply_calc.server"]),
+    "doc_store": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.doc_store.server"]),
 }
 
 

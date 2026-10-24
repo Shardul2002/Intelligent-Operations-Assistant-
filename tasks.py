@@ -28,6 +28,8 @@ def data(seed: int | None) -> None:
     # Excel workbooks are derived from the ERP data just regenerated above, so this
     # always runs second and has no --seed of its own (DR-G1: deterministic given the DB).
     subprocess.run([sys.executable, "-m", "mrc.datagen.generate_excel", "--config", "configs/world.yaml"], check=True)
+    # Contracts read dispatch dates/customers from the same DB, so they also run after it.
+    subprocess.run([sys.executable, "-m", "mrc.datagen.generate_docs", "--config", "configs/world.yaml"], check=True)
 
 
 def test() -> None:
