@@ -70,6 +70,25 @@ def availability_waterfall(
 
 
 @mcp.tool()
+def contract_penalty(
+    contract_value: float,
+    weeks_late: int | None = None,
+    days_late: int | None = None,
+    schedule: list[dict[str, Any]] | None = None,
+    rate_pct_per_week: float | None = None,
+    cap_pct: float | None = None,
+    currency: str | None = None,
+) -> dict[str, Any]:
+    """Late-delivery damages for a contract, in the contract's currency. Take the terms from the
+    GOVERNING clauses (doc_store.get_clauses with governing_only=True), never a superseded one.
+    Delay: weeks_late, or days_late (full weeks only; use days_between for the day count). Terms,
+    exactly one of: schedule [{min_weeks, pct}] for a cumulative table ('5 or more' = min_weeks 5),
+    or rate_pct_per_week. Add cap_pct if the contract has a cap. Do not multiply percentages yourself."""
+    return _guard(lambda: calc.contract_penalty(
+        contract_value, weeks_late, days_late, schedule, rate_pct_per_week, cap_pct, currency))
+
+
+@mcp.tool()
 def days_of_cover(
     usable_qty: float,
     daily_rate: float | None = None,

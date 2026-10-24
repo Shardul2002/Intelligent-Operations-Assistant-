@@ -241,9 +241,87 @@ def test_cover_input_validation():
     _raises("invalid_input", calc.days_of_cover, 100, requirement_qty=10)
 
 
+# ---- contract_penalty -------------------------------------------------------
+
+# Alpha's governing terms (amendment v2): cumulative table, 5% cap, INR 24,000,000 (scenario card qf1_alpha_penalty_sql_docs_01)
+ALPHA_SCHEDULE = [{"min_weeks": 1, "pct": 0.5}, {"min_weeks": 2, "pct": 1.0}, {"min_weeks": 3, "pct": 2.0},
+                  {"min_weeks": 4, "pct": 3.5}, {"min_weeks": 5, "pct": 5.0}]
+ALPHA_VALUE = 24_000_000
+
+
+def test_penalty_matches_qf1_card_governing_and_superseded_answers():
+    gov = calc.contract_penalty(ALPHA_VALUE, weeks_late=3, schedule=ALPHA_SCHEDULE, cap_pct=5.0, currency="INR")["result"]
+    assert gov["penalty_pct"] == 2.0 and gov["penalty_amount"] == 480_000.0 and gov["cap_amount"] == 1_200_000.0
+    old = calc.contract_penalty(ALPHA_VALUE, weeks_late=3, rate_pct_per_week=0.5, cap_pct=10.0)["result"]
+    assert old["penalty_pct"] == 1.5 and old["penalty_amount"] == 360_000.0  # the wrong answer from v1 alone
+
+
+def test_penalty_days_late_counts_full_weeks_only():
+    res = calc.contract_penalty(ALPHA_VALUE, days_late=20, schedule=ALPHA_SCHEDULE)
+    assert res["result"]["full_weeks_late"] == 2 and res["result"]["penalty_amount"] == 240_000.0 and res["warnings"]
+    assert calc.contract_penalty(ALPHA_VALUE, days_late=21, schedule=ALPHA_SCHEDULE)["result"]["full_weeks_late"] == 3
+    assert calc.contract_penalty(ALPHA_VALUE, days_late=21, schedule=ALPHA_SCHEDULE)["warnings"] == []
+
+
+def test_penalty_schedule_open_ended_top_band_and_cap():
+    res = calc.contract_penalty(ALPHA_VALUE, weeks_late=12, schedule=ALPHA_SCHEDULE, cap_pct=5.0)["result"]
+    assert res["penalty_pct"] == 5.0 and res["penalty_amount"] == 1_200_000.0 and res["cap_applied"] is False
+    # a cap below the band's value binds
+    capped = calc.contract_penalty(ALPHA_VALUE, weeks_late=5, schedule=ALPHA_SCHEDULE, cap_pct=3.0)["result"]
+    assert capped["cap_applied"] is True and capped["penalty_pct"] == 3.0 and capped["uncapped_amount"] == 1_200_000.0
+
+
+def test_penalty_rate_mode_cap_binds_and_does_not():
+    under = calc.contract_penalty(ALPHA_VALUE, weeks_late=12, rate_pct_per_week=0.5, cap_pct=10.0)["result"]
+    assert under["penalty_amount"] == 1_440_000.0 and under["cap_applied"] is False
+    over = calc.contract_penalty(ALPHA_VALUE, weeks_late=12, rate_pct_per_week=1.0, cap_pct=5.0)["result"]
+    assert over["cap_applied"] is True and over["penalty_amount"] == 1_200_000.0 and over["uncapped_amount"] == 2_880_000.0
+
+
+def test_penalty_not_late_is_zero_with_warning():
+    for kwargs in ({"weeks_late": 0}, {"days_late": 6}):
+        res = calc.contract_penalty(ALPHA_VALUE, schedule=ALPHA_SCHEDULE, **kwargs)
+        assert res["result"]["penalty_amount"] == 0.0 and res["warnings"]
+
+
+def test_penalty_below_first_band_warns():
+    sched = [{"min_weeks": 2, "pct": 1.0}]
+    res = calc.contract_penalty(ALPHA_VALUE, weeks_late=1, schedule=sched)
+    assert res["result"]["penalty_amount"] == 0.0 and any("first band" in w for w in res["warnings"])
+
+
+def test_penalty_unsorted_schedule_and_decreasing_warning():
+    shuffled = list(reversed(ALPHA_SCHEDULE))
+    assert calc.contract_penalty(ALPHA_VALUE, weeks_late=3, schedule=shuffled)["result"]["penalty_pct"] == 2.0
+    bad = [{"min_weeks": 1, "pct": 2.0}, {"min_weeks": 2, "pct": 1.0}]
+    assert calc.contract_penalty(ALPHA_VALUE, weeks_late=2, schedule=bad)["warnings"]
+
+
+def test_penalty_money_is_exact_not_float_noise():
+    assert calc.contract_penalty(24_000_000, weeks_late=1, rate_pct_per_week=0.1)["result"]["penalty_amount"] == 24_000.0
+    assert calc.contract_penalty(1234.56, weeks_late=1, rate_pct_per_week=0.5)["result"]["penalty_amount"] == 6.17
+
+
+def test_penalty_input_validation():
+    s = ALPHA_SCHEDULE
+    _raises("invalid_input", calc.contract_penalty, 0, weeks_late=1, schedule=s)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, schedule=s)  # no delay
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, days_late=7, schedule=s)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1)  # no terms
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, schedule=s, rate_pct_per_week=1)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1.5, schedule=s)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=-1, schedule=s)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, days_late=-3, schedule=s)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, schedule=[])
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, rate_pct_per_week=-1)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, schedule=s, cap_pct=-1)
+    _raises("invalid_input", calc.contract_penalty, ALPHA_VALUE, weeks_late=1, schedule=[{"pct": 1.0}])
+
+
 # ---- server (stdio) ---------------------------------------------------------
 
-EXPECTED_TOOLS = {"convert_units", "days_between", "explode_requirements", "availability_waterfall", "days_of_cover"}
+EXPECTED_TOOLS = {"convert_units", "days_between", "explode_requirements", "availability_waterfall", "days_of_cover",
+                  "contract_penalty"}
 
 
 async def _session_calls():

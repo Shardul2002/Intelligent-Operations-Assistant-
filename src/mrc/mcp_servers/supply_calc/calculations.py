@@ -20,6 +20,7 @@ Conventions (stated in "assumptions" so a card can quote them, CH4):
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 SOURCE_ID = "supply_calc"
@@ -267,6 +268,99 @@ def availability_waterfall(
         "reservations_excluded": excluded_res,
     }
     return _ok("availability_waterfall", result, assumptions, warnings)
+
+
+# ---- contract penalty (QF1 exposure; CH8) --------------------------------------
+
+DAYS_PER_WEEK = 7
+MONEY_DECIMALS = 2
+
+
+def _pct_of(value: float, pct: float) -> float:
+    # Decimal on the string form so 0.5% of 24,000,000 is exactly 120000, not 119999.99999999999.
+    return float(round(Decimal(str(value)) * Decimal(str(pct)) / 100, MONEY_DECIMALS))
+
+
+def contract_penalty(
+    contract_value: float,
+    weeks_late: int | None = None,
+    days_late: int | None = None,
+    schedule: list[dict[str, Any]] | None = None,
+    rate_pct_per_week: float | None = None,
+    cap_pct: float | None = None,
+    currency: str | None = None,
+) -> dict[str, Any]:
+    """Late-delivery damages under a contract's GOVERNING terms (read them via doc_store first).
+
+    Delay: weeks_late, or days_late (counted in FULL weeks, 20 days = 2 weeks).
+    Terms, exactly one of:
+      schedule: [{"min_weeks": 3, "pct": 2.0}, ...] cumulative % of contract value; the row with the
+                largest min_weeks <= full weeks applies ("5 or more" -> min_weeks 5)
+      rate_pct_per_week: % of contract value per full week
+    cap_pct (optional with either) limits the total. All amounts in the contract's currency.
+    """
+    value = _number(contract_value, "contract_value")
+    if value <= 0:
+        raise CalcError("invalid_input", "contract_value must be positive")
+    if (weeks_late is None) == (days_late is None):
+        raise CalcError("invalid_input", "give exactly one of weeks_late or days_late")
+    if (schedule is None) == (rate_pct_per_week is None):
+        raise CalcError("invalid_input", "give exactly one of schedule or rate_pct_per_week")
+    if cap_pct is not None and _number(cap_pct, "cap_pct") < 0:
+        raise CalcError("invalid_input", "cap_pct must not be negative")
+
+    warnings: list[str] = []
+    if days_late is not None:
+        days = _number(days_late, "days_late")
+        if days < 0:
+            raise CalcError("invalid_input", "days_late must not be negative")
+        full_weeks = int(days // DAYS_PER_WEEK)
+        if days % DAYS_PER_WEEK:
+            warnings.append(f"{int(days % DAYS_PER_WEEK)} extra day(s) beyond {full_weeks} full week(s) not penalised")
+    else:
+        weeks = _number(weeks_late, "weeks_late")
+        if weeks < 0 or weeks != int(weeks):
+            raise CalcError("invalid_input", "weeks_late must be a non-negative whole number of full weeks")
+        full_weeks = int(weeks)
+
+    assumptions = [f"{full_weeks} full week(s) late"]
+    if schedule is not None:
+        rows = []
+        for i, row in enumerate(schedule):
+            rows.append((int(_number(row.get("min_weeks"), f"schedule[{i}].min_weeks")),
+                         _number(row.get("pct"), f"schedule[{i}].pct")))
+        if not rows:
+            raise CalcError("invalid_input", "schedule is empty")
+        rows.sort()
+        if any(b[1] < a[1] for a, b in zip(rows, rows[1:])):
+            warnings.append("schedule percentages decrease with delay; check the table was read correctly")
+        applicable = [r for r in rows if r[0] <= full_weeks]
+        uncapped = applicable[-1][1] if applicable else 0.0
+        if full_weeks and not applicable:
+            warnings.append(f"delay of {full_weeks} week(s) is below the schedule's first band ({rows[0][0]}); no penalty")
+        assumptions.append(f"schedule row min_weeks={applicable[-1][0]} applies (cumulative % of contract value)"
+                           if applicable else "no schedule row applies")
+    else:
+        rate = _number(rate_pct_per_week, "rate_pct_per_week")
+        if rate < 0:
+            raise CalcError("invalid_input", "rate_pct_per_week must not be negative")
+        uncapped = rate * full_weeks
+        assumptions.append(f"{rate:g}% of contract value per full week")
+
+    capped = cap_pct is not None and uncapped > cap_pct
+    pct = float(cap_pct) if capped else uncapped
+    if cap_pct is not None:
+        assumptions.append(f"capped at {cap_pct:g}% of contract value")
+    if full_weeks == 0:
+        warnings.append("not late by a full week: no penalty accrues")
+
+    result = {
+        "full_weeks_late": full_weeks, "penalty_pct": pct, "uncapped_pct": uncapped, "cap_applied": capped,
+        "penalty_amount": _pct_of(value, pct), "uncapped_amount": _pct_of(value, uncapped),
+        "cap_amount": _pct_of(value, cap_pct) if cap_pct is not None else None,
+        "contract_value": value, "currency": currency,
+    }
+    return _ok("contract_penalty", result, assumptions, warnings)
 
 
 # ---- FR-C4 ------------------------------------------------------------------

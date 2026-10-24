@@ -60,9 +60,9 @@ notes: >
   notified in writing within 5 working days. Nothing in the data says force majeure occurred, so
   the answer must not waive the penalty; mentioning the condition is a bonus, not required.
 
-  Arithmetic: 2% of the contract value must come from a calculation tool, not the LLM (FR-C1).
-  supply_calc has no penalty tool yet (explicit-percentage arithmetic is not covered by the
-  five P1 tools) - a B4 run on this card is blocked on that, B2 can only do it by itself.
+  Arithmetic: 2% of the contract value must come from a calculation tool, not the LLM (FR-C1):
+  supply_calc.contract_penalty(24000000, weeks_late=3, schedule=[{min_weeks, pct}...], cap_pct=5)
+  returns 480000, and with the superseded terms (rate_pct_per_week=0.5, cap_pct=10) 360000.
 
   "Dispatch three weeks late" is read as 21 days after the contract date, i.e. 13 Dec 2026;
   "full weeks" in the schedule means a delay of 21 days is exactly 3 full weeks.
