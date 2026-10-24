@@ -1,0 +1,90 @@
+"""supply_calc MCP server (stdio). Deterministic arithmetic over rows the agent already retrieved.
+
+Run:  python -m mrc.mcp_servers.supply_calc.server
+
+No retrieval happens here: pass in rows copied from erp_sql / excel_files results. Bad input
+comes back as a structured error, never a traceback.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from mcp.server.fastmcp import FastMCP
+
+from mrc.mcp_servers.supply_calc import calculations as calc
+
+mcp = FastMCP("supply_calc")
+
+
+def _guard(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    try:
+        return fn()
+    except calc.CalcError as exc:
+        return calc.error_envelope(exc)
+    except (KeyError, TypeError) as exc:  # a row missing a field or of the wrong shape
+        return calc.error_envelope(calc.CalcError("invalid_input", f"malformed input: {exc!r}"))
+
+
+@mcp.tool()
+def convert_units(qty: float, from_uom: str, to_uom: str) -> dict[str, Any]:
+    """Convert a quantity between units (kg/g/MT/lb, m/mm/cm/in/ft, pcs/dozen/box10). Use whenever
+    two sources state different units (e.g. ERP kg vs stores sheet MT). Unknown units and
+    cross-dimension conversions (kg to m, sheet to pcs) return an error - never guessed."""
+    return _guard(lambda: calc.convert_units(qty, from_uom, to_uom))
+
+
+@mcp.tool()
+def days_between(start: str, end: str, calendar: str = "calendar") -> dict[str, Any]:
+    """Days from start to end (ISO dates), end counted, start not. calendar='calendar' or
+    'working' (Mon-Fri, no holidays). Use for the window to a milestone and for slip in days;
+    never count days yourself."""
+    return _guard(lambda: calc.days_between(start, end, calendar))
+
+
+@mcp.tool()
+def explode_requirements(bom_lines: list[dict[str, Any]], due_on_or_before: str | None = None) -> dict[str, Any]:
+    """Total required quantity per material from BOM lines (as returned by erp_sql.get_bom:
+    material_id, qty_required, uom, milestone_due, bom_line_id), phased by milestone date.
+    Pass due_on_or_before to count only what is needed by that date. Mixed uoms for one
+    material are converted into the first line's uom."""
+    return _guard(lambda: calc.explode_requirements(bom_lines, due_on_or_before))
+
+
+@mcp.tool()
+def availability_waterfall(
+    stock: list[dict[str, Any]],
+    target_uom: str,
+    reservations: list[dict[str, Any]] | None = None,
+    inbound: list[dict[str, Any]] | None = None,
+    needed_by: str | None = None,
+    for_project: str | None = None,
+) -> dict[str, Any]:
+    """Availability of ONE material: on hand - quality hold - reserved for other projects = usable
+    now, plus inbound open PO remainder promised by needed_by. stock rows: qty_on_hand,
+    qty_quality_hold, uom. reservations: qty_reserved, uom, project_id, status. inbound: qty_ordered,
+    qty_received, uom, promised_date, at_risk (set true where supplier evidence says it will slip).
+    Set for_project so that project's own reservations are not deducted. De-duplicate and
+    reconcile conflicting rows BEFORE calling; this tool trusts what it is given."""
+    return _guard(lambda: calc.availability_waterfall(stock, target_uom, reservations, inbound, needed_by, for_project))
+
+
+@mcp.tool()
+def days_of_cover(
+    usable_qty: float,
+    daily_rate: float | None = None,
+    requirement_qty: float | None = None,
+    window_days: float | None = None,
+    usable_qty_alt: float | None = None,
+    daily_rate_alt: float | None = None,
+) -> dict[str, Any]:
+    """How many days usable stock lasts, as a low-high range, with the consumption basis stated.
+    Give daily_rate, OR requirement_qty + window_days (requirement spread evenly - an assumed
+    rate, say so in the answer). Add usable_qty_alt / daily_rate_alt to widen the range, e.g.
+    when ERP and Excel disagree on stock. All quantities in one uom (convert first)."""
+    return _guard(lambda: calc.days_of_cover(
+        usable_qty, daily_rate, requirement_qty, window_days, usable_qty_alt, daily_rate_alt))
+
+
+if __name__ == "__main__":
+    mcp.run()
