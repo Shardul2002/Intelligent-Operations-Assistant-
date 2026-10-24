@@ -1,0 +1,13 @@
+trace 2026-10-24_2321_qf1_alpha_penalty_sql_docs_01_b2   [ok]
+question: If Project Alpha dispatches three weeks late, what late-delivery penalty do we owe?
+system: b2   scenario: qf1_alpha_penalty_sql_docs_01   model: openai/gpt-oss-20b
+
+   0.0s  setup.1              Started 4 MCP servers, 28 tools (4.4s) decision: continue
+   4.5s  agent_loop.1         Answered after 2 tool calls (3.8s) decision: continue
+   5.3s    llm_1              LLM call 1: tool_calls, 2783 in / 87 out tokens, 0.8s
+   5.4s    tool_1             doc_store.search_docs(contract_id=None, query='Alpha') -> 1 rows
+   7.3s    llm_2              LLM call 2: tool_calls, 3035 in / 74 out tokens, 1.9s
+   7.4s    tool_2             doc_store.get_clauses(contract_id='CTR-PRJ-1000', governing_only=True) -> 10 rows
+   8.4s    llm_3              LLM call 3: stop, 4695 in / 496 out tokens, 1.0s
+
+TOTAL 8.8s | stages 2 | llm calls 3 | llm retries 0 | tool calls 2 (0 errors, 0 repeated) | replans 0 | repairs 0 | tokens 10,513 in / 657 out

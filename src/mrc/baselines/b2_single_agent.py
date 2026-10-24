@@ -31,8 +31,11 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from mrc.baselines import llm_client
+from mrc.tracing import llm as traced_llm
+from mrc.tracing.tracer import Tracer
 
 MAX_TOOL_CALLS = 25  # NFR-2 hard cap
+PROMPT_VERSION = "b2-v1"
 
 SYSTEM_PROMPT = """You are a materials-readiness assistant for an operations leader.
 Answer only from tool results - never invent a project, material, quantity or date.
@@ -57,17 +60,15 @@ class ToolCallRecord:
     tool: str
     args: dict[str, Any]
     result: str
-    latency_s: float = 0.0
 
 
 @dataclass
 class B2Result:
+    """What the run returned. Latency, token counts and retries live in the trace, not here."""
+
     answer: str
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     stop_reason: str = ""
-    llm_calls: int = 0
-    prompt_tokens: int = 0  # summed over every LLM call; 0 if the provider reports no usage
-    completion_tokens: int = 0
 
 
 async def _discover_tools(
@@ -105,9 +106,11 @@ async def _discover_tools(
     return sessions, oa_tools, tool_index
 
 
-async def run(question: str) -> B2Result:
+async def run(question: str, tracer: Tracer) -> B2Result:
     async with AsyncExitStack() as stack:
-        sessions, oa_tools, tool_index = await _discover_tools(stack)
+        with tracer.stage("setup") as setup:
+            sessions, oa_tools, tool_index = await _discover_tools(stack)
+            setup.done(f"Started {len(sessions)} MCP servers, {len(oa_tools)} tools", detail={"tools": sorted(tool_index)})
 
         client = llm_client.client()
         messages: list[dict[str, Any]] = [
@@ -115,53 +118,45 @@ async def run(question: str) -> B2Result:
             {"role": "user", "content": question},
         ]
         calls: list[ToolCallRecord] = []
-        llm_calls = prompt_tokens = completion_tokens = 0
 
-        for _ in range(MAX_TOOL_CALLS):
-            response = client.chat.completions.create(
-                model=llm_client.model(),
-                max_tokens=llm_client.max_tokens(),
-                tools=oa_tools,
-                messages=messages,
-                extra_body=llm_client.extra_body(),
-            )
-            llm_calls += 1
-            if response.usage:
-                prompt_tokens += response.usage.prompt_tokens or 0
-                completion_tokens += response.usage.completion_tokens or 0
-            choice = response.choices[0]
-            message = choice.message
-
-            if not message.tool_calls:
-                return B2Result(
-                    answer=message.content or "", tool_calls=calls, stop_reason=choice.finish_reason,
-                    llm_calls=llm_calls, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+        with tracer.stage("agent_loop", input={"question": question, "max_llm_rounds": MAX_TOOL_CALLS}) as loop:
+            for _ in range(MAX_TOOL_CALLS):
+                response = traced_llm.chat(
+                    tracer, client, model=llm_client.model(), max_tokens=llm_client.max_tokens(),
+                    tools=oa_tools, messages=messages, extra_body=llm_client.extra_body(),
                 )
+                choice = response.choices[0]
+                message = choice.message
 
-            messages.append({
-                "role": "assistant",
-                "content": message.content,
-                "tool_calls": [tc.model_dump() for tc in message.tool_calls],
-            })
+                if not message.tool_calls:
+                    loop.done(f"Answered after {len(calls)} tool calls",
+                              detail={"answer": message.content or "", "stop_reason": choice.finish_reason})
+                    return B2Result(answer=message.content or "", tool_calls=calls, stop_reason=choice.finish_reason)
 
-            for tc in message.tool_calls:
-                server_name, real_name = tool_index[tc.function.name]
-                args = json.loads(tc.function.arguments or "{}")
-                started = time.perf_counter()
-                result = await sessions[server_name].call_tool(real_name, args)
-                latency = time.perf_counter() - started
-                payload = result.content[0].text if result.content else ""
-                calls.append(ToolCallRecord(server=server_name, tool=real_name, args=args, result=payload,
-                                            latency_s=round(latency, 3)))
-                messages.append({"role": "tool", "tool_call_id": tc.id, "content": payload})
+                messages.append({
+                    "role": "assistant",
+                    "content": message.content,
+                    "tool_calls": [tc.model_dump() for tc in message.tool_calls],
+                })
 
-        return B2Result(
-            answer="[budget exceeded: stopped after max tool calls without a final answer]",
-            tool_calls=calls,
-            stop_reason="budget_exceeded",
-            llm_calls=llm_calls, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
-        )
+                for tc in message.tool_calls:
+                    server_name, real_name = tool_index[tc.function.name]
+                    args = json.loads(tc.function.arguments or "{}")
+                    started = time.perf_counter()
+                    result = await sessions[server_name].call_tool(real_name, args)
+                    latency = time.perf_counter() - started
+                    payload = result.content[0].text if result.content else ""
+                    tracer.tool_call(server=server_name, tool=real_name, args=args, result=payload, latency_s=latency)
+                    calls.append(ToolCallRecord(server=server_name, tool=real_name, args=args, result=payload))
+                    messages.append({"role": "tool", "tool_call_id": tc.id, "content": payload})
+
+            loop.done(f"Stopped after {MAX_TOOL_CALLS} LLM rounds without a final answer", decision="budget_exceeded",
+                      reason="tool-call budget (NFR-2) used up")
+            return B2Result(
+                answer="[budget exceeded: stopped after max tool calls without a final answer]",
+                tool_calls=calls, stop_reason="budget_exceeded",
+            )
 
 
-def run_sync(question: str) -> B2Result:
-    return asyncio.run(run(question))
+def run_sync(question: str, tracer: Tracer) -> B2Result:
+    return asyncio.run(run(question, tracer))

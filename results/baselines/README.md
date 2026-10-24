@@ -1,5 +1,7 @@
 # Baseline run records
 
+> **Older format.** New runs write event traces to `results/traces/` (see `src/mrc/tracing/README.md`): append-only JSONL plus a readable timeline, with retries, stages and decisions recorded. The two records below predate that and stay as they are.
+
 One JSON file per run of `python -m mrc.baselines.run_scenario <card>` (saved automatically;
 `--no-trace` skips it). These are the yardstick B4 has to beat, so they are committed - unlike `data/`.
 

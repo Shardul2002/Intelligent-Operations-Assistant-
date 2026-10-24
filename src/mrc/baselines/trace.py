@@ -1,4 +1,8 @@
-"""Run records for baseline (and later B4) runs, so results can be compared across systems.
+"""LEGACY run records (schema 1), superseded by mrc.tracing (event traces in results/traces/).
+Kept only so the two hand-scored records already committed in results/baselines/ stay checkable;
+nothing new writes this format.
+
+Run records for baseline runs, so results can be compared across systems.
 
 One JSON file per run in results/baselines/ (instructions.md section 3: one trace per query; section 8:
 deterministic metrics in code). A record holds the raw material - question, every tool call with its

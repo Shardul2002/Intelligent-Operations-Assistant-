@@ -11,6 +11,10 @@ TR-2) so the provider/model can be swapped without touching this file, same as B
 from __future__ import annotations
 
 from mrc.baselines import llm_client
+from mrc.tracing import llm as traced_llm
+from mrc.tracing.tracer import Tracer
+
+PROMPT_VERSION = "b1-v1"
 
 SYSTEM_PROMPT = """You are asked a question about a specific company's materials,
 projects, stock and purchase orders. You have NO access to that company's data and no
@@ -21,15 +25,17 @@ access to the actual data.
 """
 
 
-def run(question: str) -> str:
-    client = llm_client.client()
-    response = client.chat.completions.create(
-        model=llm_client.model(),
-        max_tokens=llm_client.max_tokens(),
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": question},
-        ],
-        extra_body=llm_client.extra_body(),
-    )
-    return response.choices[0].message.content or ""
+def run(question: str, tracer: Tracer) -> str:
+    """One LLM call, no tools. The call is traced inside a single 'answer' stage."""
+    with tracer.stage("answer") as stage:
+        response = traced_llm.chat(
+            tracer, llm_client.client(), model=llm_client.model(), max_tokens=llm_client.max_tokens(),
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": question},
+            ],
+            extra_body=llm_client.extra_body(),
+        )
+        answer = response.choices[0].message.content or ""
+        stage.done("Answered from the model's own knowledge, no tools", detail={"answer": answer})
+    return answer
