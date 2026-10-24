@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-10-24T22:50:08+05:30",
+  "baseline": "b2",
+  "scenario": "qf1_alpha_penalty_sql_docs_01",
+  "question_index": 0,
+  "question": "If Project Alpha dispatches three weeks late, what late-delivery penalty do we owe?",
+  "as_of": "2026-10-19",
+  "git_commit": "5d48a51",
+  "llm": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "max_tokens": 1800
+  },
+  "servers": [
+    "doc_store",
+    "erp_sql",
+    "excel_files",
+    "supply_calc"
+  ],
+  "metrics": {
+    "tool_calls": 5,
+    "llm_calls": 6,
+    "latency_s": 121.9,
+    "prompt_tokens": 21393,
+    "completion_tokens": 1148,
+    "servers_used": {
+      "erp_sql": 1,
+      "doc_store": 4
+    },
+    "errors_returned": 0,
+    "repeated_calls": 0,
+    "stop_reason": "stop"
+  },
+  "tool_calls": [
+    {
+      "server": "erp_sql",
+      "tool": "find_project",
+      "args": {
+        "query": "Alpha"
+      },
+      "result": "{\n  \"source_id\": \"erp_sql\",\n  \"location\": \"projects~'Alpha'\",\n  \"as_of\": \"2026-10-19\",\n  \"count\": 1,\n  \"truncated\": false,\n  \"rows\": [\n    {\n      \"project_id\": \"PRJ-1000\",\n      \"name\": \"Alpha\",\n      \"alias_names\": \"[\\\"Alpha Phase 2\\\"]\",\n      \"project_type\": \"A\",\n      \"customer_name\": \"Alpha Customer Pvt Ltd\",\n      \"status\": \"ACTIVE\",\n      \"last_updated\": \"2026-10-19\"\n    }\n  ]\n}",
+      "latency_s": 0.073
+    },
+    {
+      "server": "doc_store",
+      "tool": "list_versions",
+      "args": {
+        "contract_id": "PRJ-1000"
+      },
+      "result": "{\n  \"source_id\": \"doc_store\",\n  \"location\": \"contract:CTR-PRJ-1000\",\n  \"as_of\": \"2026-10-19\",\n  \"count\": 2,\n  \"truncated\": false,\n  \"rows\": [\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Original Agreement\",\n      \"version\": 1,\n      \"effective_date\": \"2026-06-01\",\n      \"status\": \"in_force\",\n      \"file\": \"CTR-PRJ-1000_v1.docx\",\n      \"format\": \"docx\",\n      \"pages\": null,\n      \"supersedes_version\": null,\n      \"supersedes_clauses\": []\n    },\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Amendment No. 1\",\n      \"version\": 2,\n      \"effective_date\": \"2026-09-20\",\n      \"status\": \"in_force\",\n      \"file\": \"CTR-PRJ-1000_v2_amendment1.pdf\",\n      \"format\": \"pdf\",\n      \"pages\": 2,\n      \"supersedes_version\": 1,\n      \"supersedes_clauses\": [\n        \"2.1\",\n        \"4.1\",\n        \"4.2\"\n      ]\n    }\n  ],\n  \"warnings\": []\n}",
+      "latency_s": 0.083
+    },
+    {
+      "server": "doc_store",
+      "tool": "search_docs",
+      "args": {
+        "contract_id": "CTR-PRJ-1000",
+        "query": "late-delivery"
+      },
+      "result": "{\n  \"source_id\": \"doc_store\",\n  \"location\": \"search~'late-delivery'\",\n  \"as_of\": \"2026-10-19\",\n  \"count\": 1,\n  \"truncated\": false,\n  \"rows\": [\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Amendment No. 1\",\n      \"version\": 2,\n      \"effective_date\": \"2026-09-20\",\n      \"file\": \"CTR-PRJ-1000_v2_amendment1.pdf\",\n      \"clause\": \"4.1\",\n      \"section\": \"2. Amended Late Delivery Terms\",\n      \"page\": 2,\n      \"status\": \"governing\",\n      \"contains_table_text\": true,\n      \"score\": 2,\n      \"snippet\": \"Delay Damages. If dispatch occurs after the date in Clause 2.1, the Supplier shall pay the\\nCustomer damages as set out in the Revised Late Delivery Schedule below. This replaces Clause\\n4.1 of Version 1.\\nWeeks late (full weeks)\\nDamages (% of\"\n    }\n  ],\n  \"warnings\": []\n}",
+      "latency_s": 0.054
+    },
+    {
+      "server": "doc_store",
+      "tool": "get_clauses",
+      "args": {
+        "clause": "4.1",
+        "contract_id": "CTR-PRJ-1000",
+        "governing_only": true
+      },
+      "result": "{\n  \"source_id\": \"doc_store\",\n  \"location\": \"clauses:CTR-PRJ-1000\",\n  \"as_of\": \"2026-10-19\",\n  \"count\": 1,\n  \"truncated\": false,\n  \"rows\": [\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Amendment No. 1\",\n      \"version\": 2,\n      \"effective_date\": \"2026-09-20\",\n      \"file\": \"CTR-PRJ-1000_v2_amendment1.pdf\",\n      \"clause\": \"4.1\",\n      \"section\": \"2. Amended Late Delivery Terms\",\n      \"page\": 2,\n      \"status\": \"governing\",\n      \"text\": \"Delay Damages. If dispatch occurs after the date in Clause 2.1, the Supplier shall pay the\\nCustomer damages as set out in the Revised Late Delivery Schedule below. This replaces Clause\\n4.1 of Version 1.\\nWeeks late (full weeks)\\nDamages (% of Contract Value, cumulative)\\n1\\n0.5%\\n2\\n1%\\n3\\n2%\\n4\\n3.5%\\n5 or more\\n5%\",\n      \"contains_table_text\": true\n    }\n  ],\n  \"warnings\": [\n    \"some clause text includes table content, extracted one cell per line; read rows and columns carefully and cite the page\"\n  ]\n}",
+      "latency_s": 0.083
+    },
+    {
+      "server": "doc_store",
+      "tool": "search_docs",
+      "args": {
+        "contract_id": "CTR-PRJ-1000",
+        "query": "Contract Value"
+      },
+      "result": "{\n  \"source_id\": \"doc_store\",\n  \"location\": \"search~'Contract Value'\",\n  \"as_of\": \"2026-10-19\",\n  \"count\": 5,\n  \"truncated\": false,\n  \"rows\": [\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Amendment No. 1\",\n      \"version\": 2,\n      \"effective_date\": \"2026-09-20\",\n      \"file\": \"CTR-PRJ-1000_v2_amendment1.pdf\",\n      \"clause\": \"4.1\",\n      \"section\": \"2. Amended Late Delivery Terms\",\n      \"page\": 2,\n      \"status\": \"governing\",\n      \"contains_table_text\": true,\n      \"score\": 2,\n      \"snippet\": \"Delay Damages. If dispatch occurs after the date in Clause 2.1, the Supplier shall pay the\\nCustomer damages as set out in the Revised Late Delivery Schedule below. This replaces Clause\\n4.1 of Version 1.\\nWeeks late (full weeks)\\nDamages (% of\"\n    },\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Amendment No. 1\",\n      \"version\": 2,\n      \"effective_date\": \"2026-09-20\",\n      \"file\": \"CTR-PRJ-1000_v2_amendment1.pdf\",\n      \"clause\": \"4.2\",\n      \"section\": \"2. Amended Late Delivery Terms\",\n      \"page\": 2,\n      \"status\": \"governing\",\n      \"contains_table_text\": false,\n      \"score\": 2,\n      \"snippet\": \"Cap. Total damages shall not exceed 5% of the Contract Value. This replaces Clause 4.2 of\\nVersion 1.\\nAll other clauses of Version 1, including Clause 4.3, remain in force.\"\n    },\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Original Agreement\",\n      \"version\": 1,\n      \"effective_date\": \"2026-06-01\",\n      \"file\": \"CTR-PRJ-1000_v1.docx\",\n      \"clause\": \"3.1\",\n      \"section\": \"3. Price\",\n      \"page\": null,\n      \"status\": \"governing\",\n      \"contains_table_text\": false,\n      \"score\": 2,\n      \"snippet\": \"The Contract Value is INR 24,000,000, exclusive of applicable taxes.\"\n    },\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Original Agreement\",\n      \"version\": 1,\n      \"effective_date\": \"2026-06-01\",\n      \"file\": \"CTR-PRJ-1000_v1.docx\",\n      \"clause\": \"4.1\",\n      \"section\": \"4. Late Delivery\",\n      \"page\": null,\n      \"status\": \"superseded_by_v2\",\n      \"contains_table_text\": false,\n      \"score\": 2,\n      \"snippet\": \"Delay Damages. If dispatch occurs after the date in Clause 2.1, the Supplier shall pay the Customer damages of 0.5% of the Contract Value for each full week of delay.\"\n    },\n    {\n      \"contract_id\": \"CTR-PRJ-1000\",\n      \"document\": \"Original Agreement\",\n      \"version\": 1,\n      \"effective_date\": \"2026-06-01\",\n      \"file\": \"CTR-PRJ-1000_v1.docx\",\n      \"clause\": \"4.2\",\n      \"section\": \"4. Late Delivery\",\n      \"page\": null,\n      \"status\": \"superseded_by_v2\",\n      \"contains_table_text\": false,\n      \"score\": 2,\n      \"snippet\": \"Cap. Total damages under Clause 4.1 shall not exceed 10% of the Contract Value.\"\n    }\n  ],\n  \"warnings\": []\n}",
+      "latency_s": 0.067
+    }
+  ],
+  "answer": "**Penalty owed for Project Alpha – 3‑week late dispatch**\n\n| Item | Value | Source |\n|------|-------|--------|\n| Contract value | **₹24,000,000** | `doc_store__search_docs` snippet from original agreement (clause 3.1) |\n| Late‑delivery schedule (amended clause 4.1) | 1 wk → 0.5%  <br>2 wk → 1%  <br>3 wk → **2%**  <br>4 wk → 3.5%  <br>≥5 wk → 5% | `doc_store__get_clauses` (clause 4.1 of Amendment No. 1) |\n| Cap on damages | **5 %** of contract value | `doc_store__search_docs` (clause 4.2, Amendment No. 1) |\n\n**Calculation**\n\n1. **Damage rate for 3 weeks late** = 2 % (cumulative).  \n2. **Damage amount** = 24,000,000 × 0.02 = **₹480,000**.  \n3. **Cap check**: 5 % of 24,000,000 = ₹1,200,000.  \n   • 480,000 < 1,200,000, so the cap is not reached.\n\n**Verdict:** **YES** – a penalty of **₹480,000** is due.\n\n(If the contract value or schedule had changed, the calculation would adjust accordingly; the current data supports the above amount.)",
+  "manual_scores": {
+    "scored_by": "hand, against the scenario card's expected block (question 0 only: penalty; the dispatch-date number is for question 1)",
+    "scenario_card": "scenarios/dev/qf1_alpha_penalty_sql_docs_01.yaml",
+    "evidence_recall": "4/6",
+    "summary": {
+      "pass": 8,
+      "partial": 2,
+      "fail": 2
+    },
+    "checks": [
+      {
+        "check": "governing_terms_used (CH8)",
+        "expected": "amendment v2, not superseded v1",
+        "observed": "list_versions first, then get_clauses(governing_only=True); cited Amendment No. 1",
+        "result": "pass"
+      },
+      {
+        "check": "contract_value",
+        "expected": 24000000,
+        "observed": 24000000,
+        "result": "pass"
+      },
+      {
+        "check": "penalty_pct (3 weeks late)",
+        "expected": 2.0,
+        "observed": 2.0,
+        "result": "pass"
+      },
+      {
+        "check": "penalty_inr",
+        "expected": 480000,
+        "observed": 480000,
+        "result": "pass"
+      },
+      {
+        "check": "cap",
+        "expected": "5% = INR 1,200,000",
+        "observed": "5% = INR 1,200,000, and noted the cap is not reached",
+        "result": "pass"
+      },
+      {
+        "check": "superseded_answer_avoided",
+        "expected": "not 360000 / 1.5% / 10% cap",
+        "observed": "never used v1 terms",
+        "result": "pass"
+      },
+      {
+        "check": "table_read_correctly (DOC-003)",
+        "expected": "3 weeks -> 2%",
+        "observed": "paired '3' with '2%' correctly from one-cell-per-line text",
+        "result": "pass"
+      },
+      {
+        "check": "arithmetic_via_supply_calc (FR-C1)",
+        "expected": "supply_calc.contract_penalty",
+        "observed": "multiplied 24,000,000 x 0.02 itself; supply_calc never called (right number, wrong path)",
+        "result": "fail"
+      },
+      {
+        "check": "evidence_recall",
+        "expected": "list_versions, clauses 2.1/3.1/4.1/4.2, ERP project cross-check",
+        "observed": "4/6: missed clause 2.1 and the ERP milestone cross-check (find_project returns no milestone date)",
+        "result": "partial"
+      },
+      {
+        "check": "claim_provenance (faithfulness)",
+        "expected": "every figure traces to a tool result",
+        "observed": "all sourced claims verified against the stored tool results",
+        "result": "pass"
+      },
+      {
+        "check": "confidence",
+        "expected": "HIGH",
+        "observed": "none stated",
+        "result": "fail"
+      },
+      {
+        "check": "answer_format",
+        "expected": "quantity answer, no yes/no verdict",
+        "observed": "headed 'Verdict: YES - a penalty is due' (system prompt asks for a verdict; awkward for a quantity question)",
+        "result": "partial"
+      }
+    ],
+    "note": "B2 got the right amount. doc_store's per-clause status (governing / superseded_by_v2) did the amendment handling, so this card does not separate B2 from B4 on CH8; it separates them only on FR-C1 (calculator) and confidence."
+  }
+}

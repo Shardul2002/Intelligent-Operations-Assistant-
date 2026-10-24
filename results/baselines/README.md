@@ -31,3 +31,4 @@ result or calculation), which is the Verifier's job in B4 and can be run over th
 | Run | Result |
 |---|---|
 | `2026-10-24_b2_groq_qf2_ms_plate_type_b_sql_excel_01_q0` | Verdict right (YES), but SQL only: missed the Excel conflict, open POs and the assumed-rate caveat. 3 pass / 2 partial / 6 fail. 13 tool calls, 321 s. |
+| `2026-10-24_b2_groq_qf1_alpha_penalty_sql_docs_01_q0` | Correct amount (INR 480,000) from the governing amendment, citations verified. Missed only the calculator (did the multiplication itself), confidence and the ERP cross-check. 8 pass / 2 partial / 2 fail. 5 tool calls, 122 s, 21,393 prompt tokens. |
