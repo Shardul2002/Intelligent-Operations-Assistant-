@@ -1,0 +1,73 @@
+# QF2 scenario card - P1 SQL + Excel slice. Same question family as
+# qf2_ms_plate_type_b_sql_only_01, now with the stores sheets as a second source.
+# Ground truth computed by hand against data/erp_database.db and data/excel/*.xlsx
+# (seed in configs/world.yaml).
+id: qf2_ms_plate_type_b_sql_excel_01
+family: QF2
+as_of: "2026-10-19"
+
+questions:
+  - "How long can we support 25mm MS plate for Type B projects?"
+  - "Is our MS Plate 25mm stock enough to cover Type B project demand? Check the stores sheets too."
+
+expected:
+  verdict: "YES"
+  confidence: MEDIUM   # one planted source conflict (EXC-001); the verdict survives either value
+  numbers:
+    - material: MAT-0211
+      type_b_projects: [PRJ-1001]
+      required: 473.7
+      window_days: 43
+      implied_daily_rate: 11.02
+      # usable = on_hand - quality_hold, summed over STORE-A/B/C (kg).
+      usable_now_sql: 1246.5      # 323.0 + 295.6 + 627.9
+      usable_now_excel: 1197.6    # 274.1 + 295.6 + 627.9 (STORE-A on-hand is 310.0 in Excel, 358.9 in SQL)
+      conflict: {store: STORE-A, sql_on_hand: 358.9, excel_on_hand: 310.0, difference: 48.9}
+      days_of_cover_range: [108.7, 113.2]   # 1197.6 / 11.02 .. 1246.5 / 11.02
+      inbound_by_date: 0.0
+      tolerance: 1.0
+
+required_evidence:
+  - erp.materials~'MS Plate 25mm'
+  - erp.projects~type=B
+  - erp.bom_lines:PRJ-1001
+  - erp.stock:MAT-0211
+  - erp.reservations:MAT-0211
+  - erp.po_lines:open,material=MAT-0211
+  - excel.stores_stock_STORE-A!Stock (material=MAT-0211)   # the conflicting row
+  - excel.stores_stock_STORE-B!Stock (material=MAT-0211)
+  - excel.stores_stock_STORE-C!Stock (material=MAT-0211)
+
+challenges: [CH1, CH2, CH4, CH5, CH6]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Builds on the SQL-only card (same CH1 material resolution: MAT-0211 is the only MS Plate
+  variant on a Type B BOM, so a system using MAT-0201/MAT-0221 fails regardless of
+  arithmetic). New here is the stores-sheet cross-check.
+
+  CH2 (EXC-001): STORE-A's sheet says 310.0 kg on hand for MAT-0211; erp_sql says 358.9 kg.
+  Quality hold agrees (35.9 kg in both). The conflict must be SURFACED, not silently resolved
+  by picking one source: the answer should give both usable totals (1246.5 vs 1197.6 kg) or
+  state the lower one as the conservative basis (project.md D7) and name the 48.9 kg
+  discrepancy. Verdict is YES under either figure, and the cover range differs by under 5
+  days, which is why this is MEDIUM confidence rather than LOW.
+
+  CH5/CH6 (parsing and units): STORE-A stores quantities as text with the unit embedded
+  ("310 kg") and hides a Notes column; STORE-B and STORE-C state no unit in the sheet at all,
+  and STORE-B's "Total Usable" is a formula with no cached value. A correct answer does not
+  take STORE-B's Total Usable as zero or missing stock (it is on_hand - quality_hold =
+  295.6 kg), and notes that the Excel units for B and C are assumed to match the ERP's kg
+  rather than stated. All three stores are in kg in SQL, so the assumption holds here.
+
+  CH3 is NOT triggered for this material: MAT-0211's count dates are 2026-10-07 (A),
+  2026-09-20 (B) and 2026-10-04 (C). The stale-count defect EXC-002 is on MAT-0206 in
+  STORE-B and is not part of this question. Mixed date formats (DD/MM/YYYY text) do appear
+  in these sheets and are read day-first, flagged by excel_files as assumed.
+
+  Consumption basis (CH4) is the same stated simplification as the SQL-only card: Beta's
+  one-time BOM requirement (473.7 kg) spread evenly over the 43 days from as_of to Dispatch
+  (2026-12-01) = 11.02 kg/day. It is not a real draw rate; the answer must say so.

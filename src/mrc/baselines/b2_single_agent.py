@@ -2,9 +2,9 @@
 plain ReAct loop - no Planner, Reconciler, Composer or Verifier. Measures whether that
 structure (B4) earns its keep over a raw tool-using agent (project.md D4).
 
-P0 scope: only `erp_sql` is wired up in SERVERS below (instructions.md section 2,
-vertical-slice order). Add one entry per MCP server as it is built; nothing else
-about this loop needs to change.
+Wired up so far in SERVERS below: `erp_sql` (P0) and `excel_files` (P1), in
+vertical-slice order (instructions.md section 2). Add one entry per MCP server as it
+is built; nothing else about this loop needs to change.
 
 Known, expected baseline weaknesses (do not "fix" these - they are what B2 measures):
 - No supply_calc yet, so the model does its own arithmetic (contrast with FR-C1).
@@ -40,9 +40,10 @@ say so rather than guessing. Today's "as_of" date comes from tool results, not f
 you; never assume the real calendar date.
 """
 
-# One stdio MCP server per source. P0: just erp_sql.
+# One stdio MCP server per source.
 SERVERS: dict[str, StdioServerParameters] = {
     "erp_sql": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.erp_sql.server"]),
+    "excel_files": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.excel_files.server"]),
 }
 
 
