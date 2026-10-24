@@ -22,3 +22,6 @@ frontend/dist/
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
+
+# graphify knowledge-graph output (regenerate with /graphify)
+graphify-out/
