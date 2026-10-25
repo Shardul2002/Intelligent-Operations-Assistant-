@@ -68,8 +68,10 @@ python -m mrc.baselines.run_scenario scenarios/dev/qf1_alpha_dispatch_sql_only_0
 python -m mrc.baselines.run_scenario <card> --trace-dir /tmp/scratch   # keep a throwaway run out of results/
 ```
 
-This needs an LLM API key in `.env` (copy `.env.example`). `LLM_PROVIDER` selects
-`groq` (default), `openrouter`, or `gemini` - see "Swappable LLM provider" below before
+This needs an LLM API key in a `.env` file at the repo root (gitignored; there is no
+template file). Set the key for the provider in use: `GROQ_API_KEY`, `OPENROUTER_API_KEY`
+or `GEMINI_API_KEY`. `LLM_PROVIDER` selects `groq` (default), `openrouter`, or `gemini`;
+`LLM_MODEL` optionally overrides the model - see "Swappable LLM provider" below before
 touching provider config. A live B2 run can take anywhere from ~10 s to several minutes
 (Groq's free tier throttles); run it in the background and read the trace.
 
