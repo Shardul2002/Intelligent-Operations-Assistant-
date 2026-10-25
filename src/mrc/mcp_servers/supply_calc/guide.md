@@ -1,0 +1,9 @@
+# supply_calc - deterministic calculations (no data of its own)
+
+- It computes only from the numbers you pass in; it fetches nothing. Inputs come from the other sources, so each
+  one should trace back to evidence.
+- Same inputs always give the same result. Every result lists its `assumptions` and `warnings`.
+- Units: known mass, length and count units convert; `sheet` is its own unit, not `pcs`. An unknown unit or an
+  impossible conversion returns an error, never a guess.
+- Bad input returns a structured error (`invalid_input`, `unknown_unit`, `incompatible_units`).
+- It does no reconciliation: if two sources disagree, decide which figures to pass in.

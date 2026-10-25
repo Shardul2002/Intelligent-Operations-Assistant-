@@ -7,7 +7,7 @@ import sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-EXPECTED_TOOLS = {"list_workbooks", "get_sheet_metadata", "profile_sheet", "read_table", "search_cells"}
+EXPECTED_TOOLS = {"list_workbooks", "profile_sheet", "read_table"}
 
 
 async def _session_calls():

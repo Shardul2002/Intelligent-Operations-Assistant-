@@ -8,6 +8,7 @@ comes back as a structured error, never a traceback.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable
 
 from mcp.server.fastmcp import FastMCP
@@ -15,6 +16,13 @@ from mcp.server.fastmcp import FastMCP
 from mrc.mcp_servers.supply_calc import calculations as calc
 
 mcp = FastMCP("supply_calc")
+GUIDE = Path(__file__).with_name("guide.md")
+
+
+@mcp.resource("guide://supply_calc")
+def guide() -> str:
+    """What this source contains and how it fits together."""
+    return GUIDE.read_text(encoding="utf-8")
 
 
 def _guard(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:

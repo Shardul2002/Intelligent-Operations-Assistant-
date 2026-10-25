@@ -44,18 +44,18 @@ def _excel(mats):
 
 def _runway_calls():
     m = ["MAT-0211"]
-    return ([("erp_sql", "list_projects", {}, eq.list_projects("B")), ("erp_sql", "find_material", {}, eq.find_material("MS Plate")),
+    return ([("erp_sql", "find_projects", {}, eq.find_projects(None, "B")), ("erp_sql", "find_material", {}, eq.find_material("MS Plate")),
              ("erp_sql", "get_bom", {"project_id": "PRJ-1001"}, eq.get_bom("PRJ-1001")),
-             ("erp_sql", "get_stock_bulk", {}, eq.get_stock_bulk(m)), ("erp_sql", "get_reservations_bulk", {}, eq.get_reservations_bulk(m)),
-             ("erp_sql", "get_open_pos_bulk", {}, eq.get_open_pos_bulk(m))] + _excel(m))
+             ("erp_sql", "get_stock", {}, eq.get_stock_bulk(m)), ("erp_sql", "get_reservations", {}, eq.get_reservations_bulk(m)),
+             ("erp_sql", "get_open_pos", {}, eq.get_open_pos_bulk(m))] + _excel(m))
 
 
 def _dispatch_calls():
     bom = eq.get_bom("PRJ-1000")
     ids = [r["material_id"] for r in bom["rows"]]
     return ([("erp_sql", "get_project", {}, eq.get_project("PRJ-1000")), ("erp_sql", "get_bom", {"project_id": "PRJ-1000"}, bom),
-             ("erp_sql", "get_stock_bulk", {}, eq.get_stock_bulk(ids)), ("erp_sql", "get_reservations_bulk", {}, eq.get_reservations_bulk(ids)),
-             ("erp_sql", "get_open_pos_bulk", {}, eq.get_open_pos_bulk(ids))] + _excel(ids))
+             ("erp_sql", "get_stock", {}, eq.get_stock_bulk(ids)), ("erp_sql", "get_reservations", {}, eq.get_reservations_bulk(ids)),
+             ("erp_sql", "get_open_pos", {}, eq.get_open_pos_bulk(ids))] + _excel(ids))
 
 
 def _penalty_calls():
@@ -274,9 +274,9 @@ def test_runway_end_to_end_surfaces_the_excel_conflict(tmp_path, monkeypatch):
     outcome, events, llm = run_agent(tmp_path, monkeypatch, {
         "gatekeeper": _json(intent="runway", project=None, project_type="b", material="25mm MS plate", weeks_late=None, assumptions=[]),
         "planner": _plan_json("erp_sql", "excel_files"),
-        "worker erp_sql": [_tools(("list_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
-                                  ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock_bulk", {"material_ids": ids}),
-                                  ("get_reservations_bulk", {"material_ids": ids}), ("get_open_pos_bulk", {"material_ids": ids})), "DONE"],
+        "worker erp_sql": [_tools(("find_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
+                                  ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock", {"material_ids": ids}),
+                                  ("get_reservations", {"material_ids": ids}), ("get_open_pos", {"material_ids": ids})), "DONE"],
         "worker excel_files": [_tools(("list_workbooks", {}), *_xl_reads(ids)), "DONE"],
     })
     card = outcome.card
@@ -297,8 +297,8 @@ def test_dispatch_end_to_end_leaves_out_the_duplicate_po_line(tmp_path, monkeypa
         "gatekeeper": _json(intent="dispatch_readiness", project="Alpha", project_type=None, material=None, weeks_late=None, assumptions=[]),
         "planner": _plan_json("erp_sql", "excel_files"),
         "worker erp_sql": [_tools(("get_project", {"project_id": "PRJ-1000"}), ("get_bom", {"project_id": "PRJ-1000"}),
-                                  ("get_stock_bulk", {"material_ids": ids}), ("get_reservations_bulk", {"material_ids": ids}),
-                                  ("get_open_pos_bulk", {"material_ids": ids})), "DONE"],
+                                  ("get_stock", {"material_ids": ids}), ("get_reservations", {"material_ids": ids}),
+                                  ("get_open_pos", {"material_ids": ids})), "DONE"],
         "worker excel_files": [_tools(*_xl_reads(ids)), "DONE"],
     })
     card = outcome.card
@@ -328,9 +328,9 @@ def test_a_plan_without_excel_is_rejected_and_repaired(tmp_path, monkeypatch):
     outcome, events, _ = run_agent(tmp_path, monkeypatch, {
         "gatekeeper": _json(intent="runway", project=None, project_type="B", material="MS plate", weeks_late=None, assumptions=[]),
         "planner": [_plan_json("erp_sql"), _plan_json("erp_sql", "excel_files")],
-        "worker erp_sql": [_tools(("list_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
-                                  ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock_bulk", {"material_ids": ids}),
-                                  ("get_reservations_bulk", {"material_ids": ids}), ("get_open_pos_bulk", {"material_ids": ids})), "DONE"],
+        "worker erp_sql": [_tools(("find_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
+                                  ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock", {"material_ids": ids}),
+                                  ("get_reservations", {"material_ids": ids}), ("get_open_pos", {"material_ids": ids})), "DONE"],
         "worker excel_files": [_tools(*_xl_reads(ids)), "DONE"],
     })
     repairs = [e for e in events if e["event"] == "repair"]
@@ -345,10 +345,10 @@ def test_missing_evidence_triggers_a_replan_and_then_succeeds(tmp_path, monkeypa
     outcome, events, _ = run_agent(tmp_path, monkeypatch, {
         "gatekeeper": _json(intent="runway", project=None, project_type="B", material="MS plate", weeks_late=None, assumptions=[]),
         "planner": _plan_json("erp_sql", "excel_files"),
-        "worker erp_sql": [_tools(("list_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
+        "worker erp_sql": [_tools(("find_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
                                   ("get_bom", {"project_id": "PRJ-1001"})), "DONE",  # attempt 1: forgets the stock calls
-                           _tools(("get_stock_bulk", {"material_ids": ids}), ("get_reservations_bulk", {"material_ids": ids}),
-                                  ("get_open_pos_bulk", {"material_ids": ids})), "DONE"],
+                           _tools(("get_stock", {"material_ids": ids}), ("get_reservations", {"material_ids": ids}),
+                                  ("get_open_pos", {"material_ids": ids})), "DONE"],
         "worker excel_files": [_tools(*_xl_reads(ids)), "DONE", "DONE"],
     })
     (replan,) = [e for e in events if e["event"] == "replan"]
@@ -428,9 +428,9 @@ def test_tool_call_budget_is_enforced(tmp_path, monkeypatch):
     llm = ScriptedLLM({"composer": _compose,
                        "gatekeeper": _json(intent="runway", project=None, project_type="B", material="MS plate", weeks_late=None, assumptions=[]),
                        "planner": _plan_json("erp_sql", "excel_files"),
-                       "worker erp_sql": [_tools(("list_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
-                                                 ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock_bulk", {"material_ids": ids}),
-                                                 ("get_reservations_bulk", {"material_ids": ids})), "DONE"],
+                       "worker erp_sql": [_tools(("find_projects", {"project_type": "B"}), ("find_material", {"query": "MS Plate"}),
+                                                 ("get_bom", {"project_id": "PRJ-1001"}), ("get_stock", {"material_ids": ids}),
+                                                 ("get_reservations", {"material_ids": ids})), "DONE"],
                        "worker excel_files": "DONE"})
     monkeypatch.setattr(llm_client, "client", lambda: llm)
     with Tracer(tmp_path, question="q", system="b4", as_of=AS_OF) as tracer:
@@ -447,7 +447,7 @@ def test_gatekeeper_finds_a_project_the_model_quoted_loosely(tmp_path, monkeypat
     outcome, events, _ = run_agent(tmp_path, monkeypatch, _penalty_script(_compose) | {
         "gatekeeper": _json(intent="penalty_exposure", project="Project Alpha", project_type=None, material=None, weeks_late=3, assumptions=[])})
     assert outcome.kind == "card" and outcome.card.verdict == "N/A"
-    queries = [e["args"]["query"] for e in events if e["event"] == "tool_call" and e["tool"] == "find_project"]
+    queries = [e["args"]["query"] for e in events if e["event"] == "tool_call" and e["tool"] == "find_projects"]
     assert queries == ["Project Alpha", "Alpha"]
 
 

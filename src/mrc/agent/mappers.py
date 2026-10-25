@@ -195,12 +195,11 @@ def parse_terms(clause: str, text: str) -> list[tuple[str, Any, str | None]]:
 
 
 _MAPPERS = {
-    ("erp_sql", "find_project"): _projects, ("erp_sql", "list_projects"): _projects,
+    ("erp_sql", "find_projects"): _projects,
     ("erp_sql", "get_project"): _project_header, ("erp_sql", "get_bom"): _bom,
     ("erp_sql", "find_material"): _materials,
-    ("erp_sql", "get_stock"): _stock, ("erp_sql", "get_stock_bulk"): _stock,
-    ("erp_sql", "get_reservations"): _reservations, ("erp_sql", "get_reservations_bulk"): _reservations,
-    ("erp_sql", "get_open_pos"): _open_pos, ("erp_sql", "get_open_pos_bulk"): _open_pos,
+    ("erp_sql", "get_stock"): _stock, ("erp_sql", "get_reservations"): _reservations,
+    ("erp_sql", "get_open_pos"): _open_pos,
     ("excel_files", "read_table"): _excel_stock,
     ("doc_store", "get_clauses"): _clauses, ("doc_store", "list_versions"): _versions,
 }

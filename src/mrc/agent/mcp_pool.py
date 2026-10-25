@@ -24,6 +24,7 @@ class McpPool:
         self._stack = AsyncExitStack()
         self._sessions: dict[str, ClientSession] = {}
         self._tools: dict[str, list[Any]] = {}
+        self._guides: dict[str, str] = {}
 
     async def __aenter__(self) -> "McpPool":
         await self._stack.__aenter__()
@@ -33,7 +34,14 @@ class McpPool:
             await session.initialize()
             self._sessions[name] = session
             self._tools[name] = (await session.list_tools()).tools
+            for resource in (await session.list_resources()).resources:  # each server's data guide: guide://<server>
+                if str(resource.uri).startswith("guide://"):
+                    self._guides[name] = (await session.read_resource(resource.uri)).contents[0].text
         return self
+
+    def guides(self) -> dict[str, str]:
+        """server -> its data guide (what the source contains), as published by the server itself."""
+        return dict(self._guides)
 
     async def __aexit__(self, *exc: Any) -> None:
         await self._stack.__aexit__(*exc)

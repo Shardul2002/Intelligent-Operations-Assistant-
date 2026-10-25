@@ -36,7 +36,7 @@ async def _find_project(pool: McpPool, tracer: Tracer, text: str) -> list[dict]:
     """The text as written ('Project Alpha'), then its meaningful words ('Alpha'): the model quotes names loosely."""
     words = [w for w in re.findall(r"[\w-]+", text) if w.lower() not in NOISE_WORDS and w != text]
     for query in [text, *words]:
-        if found := await _rows(pool, tracer, "find_project", {"query": query}):
+        if found := await _rows(pool, tracer, "find_projects", {"query": query}):
             return found
     return []
 

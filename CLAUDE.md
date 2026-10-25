@@ -113,10 +113,12 @@ prompt. `doc_store` tags every contract clause governing / superseded_by_vN / pe
 itself (decision D16); the amendment logic lives in the server, not in the LLM.
 
 All tools are read-only (`erp_sql`'s SQLite connection is opened `mode=ro` at the
-driver level, not just by convention). When a source needs bulk variants (e.g.
-`get_stock_bulk(material_ids: list[str])` alongside `get_stock(material_id: str)`),
-add them rather than forcing one-call-per-entity - a ~100-line BOM must not cost 100
-tool calls (`project.md` D11). Prefer typed, specific tools over a generic query
+driver level, not just by convention). Keep the agent-facing tool list short and task-shaped
+(`project.md` D18): tools take lists where that avoids a call per item (`get_stock(material_ids)`,
+a ~100-line BOM must not cost 100 tool calls), and rarely-needed functions stay in `queries.py`
+unexposed until a scenario needs them. Each server also publishes a short data guide
+(`guide.md`, served as the MCP resource `guide://<server>`): facts about what the source holds,
+never instructions or specific records (`tests/test_guides.py` enforces length and that). Prefer typed, specific tools over a generic query
 interface; a guarded free-form SQL tool is an explicit P2 stretch goal, not the default.
 
 ### Data generator mirrors the MCP servers it feeds

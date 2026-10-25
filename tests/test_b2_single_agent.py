@@ -26,9 +26,10 @@ def test_discovers_tools_with_qualified_names_and_schemas():
     assert "excel_files__read_table" in names
     assert "supply_calc__availability_waterfall" in names
     assert "erp_sql__get_bom" in names
-    assert "erp_sql__find_project" in names
-    assert "erp_sql__get_stock_bulk" in names
-    assert "erp_sql__get_reservations_bulk" in names
+    assert "erp_sql__find_projects" in names
+    assert "erp_sql__get_stock" in names
+    assert "erp_sql__get_reservations" in names
+    assert "erp_sql__list_tables" not in names  # schema browsing is not agent-facing (D18)
 
     for tool in oa_tools:
         assert tool["type"] == "function"

@@ -84,3 +84,12 @@ def test_open_pos_bulk_matches_single_calls_and_carries_material_id():
     assert sorted(r["po_line_id"] for r in bulk) == sorted(r["po_line_id"] for r in single)
     assert {r["material_id"] for r in bulk} == set(ids)
     assert queries.get_open_pos_bulk([])["error"]["code"] == "empty"
+
+
+def test_find_projects_combines_text_and_type_filters():
+    assert [r["project_id"] for r in queries.find_projects("Alpha")["rows"]] == ["PRJ-1000"]
+    assert [r["project_id"] for r in queries.find_projects(None, "B")["rows"]] == ["PRJ-1001"]
+    assert queries.find_projects("Alpha", "B")["error"]["code"] == "not_found"  # both filters apply
+    assert queries.find_projects()["count"] == 4  # no filter lists everything
+    row = queries.find_projects("Alpha Phase 2")["rows"][0]  # alias still matches
+    assert row["contract_id"].startswith("CTR-") and row["status"] == "ACTIVE" and row["project_type"] == "A"

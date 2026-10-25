@@ -121,6 +121,28 @@ def find_project(query: str) -> dict[str, Any]:
     )
 
 
+def find_projects(query: str | None = None, project_type: str | None = None) -> dict[str, Any]:
+    """Projects matching a text (id, name or alias) and/or a project type. No filter lists every project. Returns
+    all candidates so the caller can see an ambiguity (CH10)."""
+    where, params = [], []
+    if query:
+        where.append("(p.project_id LIKE ? OR p.name LIKE ? OR p.alias_names LIKE ?)")
+        params += [f"%{query}%"] * 3
+    if project_type:
+        where.append("p.project_type = ?")
+        params.append(project_type)
+    clause = f"WHERE {' AND '.join(where)} " if where else ""
+    return _run(
+        f"projects~{query or '*'}" + (f",type={project_type}" if project_type else ""),
+        "SELECT p.project_id, p.name, p.alias_names, p.project_type, p.customer_name, p.contract_id, "
+        "COALESCE(m.canonical_value, p.status) AS status, p.last_updated "
+        "FROM projects p LEFT JOIN status_map m ON m.code = p.status AND m.domain = 'projects.status' "
+        f"{clause}ORDER BY p.project_id",
+        tuple(params),
+        empty_is_not_found=True,
+    )
+
+
 def list_projects(project_type: str | None = None) -> dict[str, Any]:
     """All projects, or only those of one project type ('A', 'B' or 'C'). Use for 'Type B projects'
     questions instead of fuzzy-matching a name."""

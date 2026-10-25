@@ -37,9 +37,9 @@ do any arithmetic - just retrieve.
 WORKER_HINTS = {
     "erp_sql": (
         "How to retrieve:\n"
-        "- For a project: get_bom(project_id), then get_stock_bulk, get_reservations_bulk and get_open_pos_bulk with ALL the "
+        "- For a project: get_bom(project_id), then get_stock, get_reservations and get_open_pos with ALL the "
         "BOM material ids in ONE call each. Also get_project(project_id) for its dispatch milestone and contract id.\n"
-        "- For a project type: list_projects(project_type), then get_bom for each project, then the bulk tools for the materials "
+        "- For a project type: find_projects(project_type=...), then get_bom for each project, then the bulk tools for the materials "
         "you care about.\n"
         "- For a material described in words: find_material(query) (try a short query such as 'MS Plate'); several variants may "
         "match - the BOMs tell which one is used."),

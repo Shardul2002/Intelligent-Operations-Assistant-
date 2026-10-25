@@ -5,6 +5,7 @@ Run:  python -m mrc.mcp_servers.doc_store.server
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -12,6 +13,13 @@ from mcp.server.fastmcp import FastMCP
 from mrc.mcp_servers.doc_store import queries
 
 mcp = FastMCP("doc_store")
+GUIDE = Path(__file__).with_name("guide.md")
+
+
+@mcp.resource("guide://doc_store")
+def guide() -> str:
+    """What this source contains and how it fits together."""
+    return GUIDE.read_text(encoding="utf-8")
 
 
 @mcp.tool()
