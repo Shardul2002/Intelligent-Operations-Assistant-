@@ -1,0 +1,26 @@
+"""Verifier number check: every number and date in the card's wording must trace to a result."""
+
+from _evidence import evidence_from, runway_calls
+
+from mrc.agent import verifier
+from mrc.agent.models import Computation, KeyNumber
+
+
+def _comp():
+    return Computation(verdict="YES", calc_results=[], key_numbers=[
+        KeyNumber(label="MAT-0211 MS Plate 25mm required", value=473.7, unit="kg", text="473.7 kg"),
+        KeyNumber(label="days of cover", value=113.15, text="113.2 days"),
+        KeyNumber(label="Dispatch", value="2026-12-01", text="2026-12-01")])
+
+
+def test_catches_made_up_numbers_and_dates_but_allows_ids_names_and_rounding():
+    nums, dates = verifier.allowed(_comp(), [], [])
+    assert verifier.unsupported("MAT-0211 needs 473.7 kg of 25mm plate by 2026-12-01; cover is 113.2 days.", nums, dates) == []
+    assert verifier.unsupported("About 120 days of cover.", nums, dates) == ["120"]
+    assert verifier.unsupported("Dispatch by 2026-11-30.", nums, dates) == ["2026-11-30"]
+    assert verifier.unsupported("Needs 474 kg.", nums, dates) == ["474"]  # misquoted beyond rounding
+
+
+def test_numbers_from_evidence_are_allowed_too():
+    nums, dates = verifier.allowed(Computation(verdict="YES", key_numbers=[], calc_results=[]), evidence_from(runway_calls()), [])
+    assert verifier.unsupported("STORE-A holds 358.9 kg in the ERP and 310 kg on the sheet.", nums, dates) == []

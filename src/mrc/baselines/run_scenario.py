@@ -30,19 +30,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path, help="Path to a scenario card YAML file")
     parser.add_argument("--question-index", type=int, default=0, help="Which question variant to ask")
-    parser.add_argument("--baseline", choices=["b1", "b2", "b4"], default="b2", help="b4 is the planner-executor agent")
+    parser.add_argument("--baseline", choices=["b1", "b2"], default="b2")
     parser.add_argument("--trace-dir", type=Path, default=DEFAULT_OUT_DIR, help="Where to write the trace")
     args = parser.parse_args()
 
     card = yaml.safe_load(args.scenario.read_text())
     question = card["questions"][args.question_index]
     print(f"Q: {question}\n")
-
-    if args.baseline == "b4":
-        from mrc.agent.__main__ import print_outcome, run_traced
-
-        print_outcome(*run_traced(question, scenario=card["id"], trace_dir=args.trace_dir))
-        return
 
     prompt = {"b1": b1_no_tools.PROMPT_VERSION, "b2": b2_single_agent.PROMPT_VERSION}[args.baseline]
     with Tracer(

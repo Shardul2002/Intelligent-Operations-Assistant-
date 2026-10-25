@@ -2,7 +2,7 @@
 
     python -m mrc.tracing show    <trace.jsonl>                 # timeline: one line per stage / call
     python -m mrc.tracing show    <trace.jsonl> --full          # ...with messages, tool results, stage outputs
-    python -m mrc.tracing show    <trace.jsonl> --stage planner # what the planner received and produced
+    python -m mrc.tracing show    <trace.jsonl> --stage agent   # what a stage received and produced
     python -m mrc.tracing metrics <trace.jsonl>                 # counts per stage and in total, as JSON
 """
 

@@ -73,7 +73,7 @@ This needs an LLM API key in `.env` (copy `.env.example`). `LLM_PROVIDER` select
 touching provider config. A live B2 run can take anywhere from ~10 s to several minutes
 (Groq's free tier throttles); run it in the background and read the trace.
 
-Read a trace: `python -m mrc.tracing show <trace.jsonl> [--full | --stage planner]`, or
+Read a trace: `python -m mrc.tracing show <trace.jsonl> [--full | --stage agent]`, or
 `python -m mrc.tracing metrics <trace.jsonl>`.
 
 Environment notes (this dev machine): the project venv is `.venv` (plain `python` resolves
@@ -143,8 +143,8 @@ to what the system is supposed to deduce from evidence.
 
 `src/mrc/baselines/` holds the yardsticks the real system (B4, not yet built) has to
 beat: `b1_no_tools.py` (no MCP access at all - the hallucination reference) and
-`b2_single_agent.py` (one ReAct loop with every available MCP tool, no Planner/
-Reconciler/Composer/Verifier). Both call the actual LLM through
+`b2_single_agent.py` (one ReAct loop with every available MCP tool, with no data guides,
+rulebook or guardrails). Both call the actual LLM through
 `src/mrc/baselines/llm_client.py`, a one-file provider registry
 (`base_url`/api-key-env/`default_model`/`extra_body`/`max_tokens` per provider) so
 swapping Groq/OpenRouter/Gemini is editing one dict entry, never the agent loop
@@ -155,8 +155,8 @@ not by copying a number from another provider's entry.
 
 B2 is deliberately "dumb": it has every MCP tool (including `supply_calc`) but nothing
 makes it use the calculator, so it may still do its own arithmetic; no conflict
-reconciliation, no verification of its own claims. Those are the gaps B4's
-Planner/Reconciler/Verifier exist to close - don't "fix" them in B2.
+reconciliation, no verification of its own claims. Those are the gaps B4's data context,
+rulebook and guardrails exist to close - don't "fix" them in B2.
 
 B2 is not deterministic: the same card has taken 5 tool calls / 122 s and 2 tool calls / 9 s
 with the same answer. One run per card is not a stable baseline - compare B4 against several
@@ -176,6 +176,19 @@ Every run writes an append-only JSONL trace to `results/traces/` (plus a readabl
   from events (`mrc.tracing.metrics`), never stored in the trace. Scores for a run go in a
   sidecar `<trace_id>.scores.json`.
 - Add a new event name only in `events.py` (and `README.md`; a test checks they agree).
+
+### B4: a runtime-planning agent (`docs/design/b4-pipeline.md`, `project.md` D19)
+
+The agent decides the path at runtime (which project or material, source, tool, calculation); **do not code plans or
+per-question-type recipes.** Three kinds of context steer it, and each wrong path is fixed in the right one:
+- **Data guides** (`guide.md` per MCP server, resource `guide://<server>`): what a source contains. Facts only.
+- **The rulebook** (`src/mrc/agent/rulebook.md`, versioned in `configs/agent.yaml`): company policy only - definitions,
+  which source to trust, what to do when data is stale or sources disagree, confidence grading. No tool names, no
+  procedures, no specific records (`tests/test_rulebook.py` enforces this).
+- **Guardrails** (code, same for every question): provenance of evidence and numbers, arithmetic only through
+  `supply_calc`, disclosure of detected data-quality signals (`signals.py` detects, never decides), budgets.
+When a run goes wrong, read the trace, classify the cause (data context, rulebook, tool design, guardrail gap, model
+limit), and fix that layer only. A fix that names a scenario, project, material or tool order is not allowed.
 
 ### Scenario cards are ground truth, computed by hand
 
