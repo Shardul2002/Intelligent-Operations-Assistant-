@@ -1,7 +1,6 @@
-# Company rulebook (version r-v1)
+# Company rulebook (version r-v2)
 
-Policy this company applies when judging material readiness. It is not a description of the data (see the data
-guides) and not a procedure: how to find things is up to you.
+Policy for judging material readiness. Not a description of the data (see the data guides) and not a procedure.
 
 ## Definitions
 - **Usable now** = on-hand - quality hold - active reservations held for *other* projects. A project's own
@@ -10,40 +9,49 @@ guides) and not a procedure: how to find things is up to you.
   the date that matters. A line with no promised date does not count.
 - **Requirement** = the BOM quantity, needed by the milestone date its line is tied to.
 - **Available by a date** = usable now + inbound by that date.
-- **Days of cover** always states its basis. Without consumption history you may spread the requirement evenly until
-  the milestone, and must call that an assumed rate, never actual consumption. Give a low-high range when inputs differ.
+- **Days of cover** states its basis. Without consumption history you may spread the requirement evenly to the
+  milestone, but call it an assumed rate, never actual consumption. Give a low-high range when inputs differ.
 
-## When sources disagree
-- On-hand stock: use the **lower** figure and keep the other as the top of a range. Quality hold: use the **higher**.
-  Say both in the answer.
-- Two open PO lines on the same order, material and promised date are a possible duplicate: leave the later one out of
-  inbound and say so.
-- Contract terms: only the governing clause applies. An amendment in force on the as-of date replaces the clauses it
-  names. Never present a superseded value as current.
-- A quantity with no stated unit is read in the unit of the matching ERP record, and the assumption is stated.
+## Which source to trust
+Where sources report the same fact, prefer them in this order (first is most trusted):
+- **Stock on hand:** a recent physical count, then the system-of-record stock figure, then a planner's own tracker.
+- **Quality hold:** the latest quality notice or note overrides any stock figure.
+- **Inbound date:** the latest firm supplier statement, then a revised date in the order record, then the original
+  promised date, then a tracker. A hedged statement ("should arrive") is probable, not firm.
+- **Inbound quantity:** a goods-receipt record, then a supplier statement, then the order line.
+- **Contract terms:** the latest amendment in force on the as-of date, then the original. Never present a superseded
+  value as current.
+- **Project, BOM and milestone dates:** the system of record.
+A source that is unavailable is skipped: use the next in the order and name the gap.
 
-## Freshness
-- An ERP record not updated within 7 days of the as-of date, or a physical count older than 30 days, is stale. Use it,
-  but name it in the answer; it lowers confidence.
+## When a source is stale
+A system record not updated within 7 days of the as-of date, or a physical count older than 30 days, is stale.
+- If a fresher source covers the same fact, use it; mention the stale one only if it disagrees.
+- If nothing fresher exists, use the stale value, state its date, and rate confidence no higher than MEDIUM.
+
+## When sources still disagree
+If the order and freshness cannot settle it, keep both values as a range, decide on the cautious end (lower
+availability, later arrival, higher quality hold), and state both. Records that look like repeats (same order, item
+and date) are counted once and flagged. A quantity with no unit takes the unit of the matching system-of-record
+entry; state that assumption.
 
 ## Numbers
-- Every total, unit conversion, date difference and penalty comes from a calculation tool, never from mental
-  arithmetic. Units are converted only by the calculator; an unknown unit stops the calculation.
+- Every total, conversion, date difference and penalty comes from a calculation tool, never mental arithmetic. Units
+  are converted only by the calculator; an unknown unit stops the calculation.
 - Every figure in an answer must trace to a source record or a calculation.
 
 ## Verdicts and confidence
-- **YES**: the need is met on the cautious reading. **NO**: not met even on the favourable reading. **AT RISK**: met
-  only on the favourable reading. **CANNOT DETERMINE**: needed evidence is missing. A quantity question (such as a
-  penalty) has no verdict; the answer is the number.
-- Cautious means the lower availability and the later arrival.
-- **HIGH**: every key fact is fresh and the sources agree. **MEDIUM**: a conflict settled by a rule above, or one stale
-  source. **LOW**: an unresolved conflict, missing data, or an unavailable source.
+- **YES**: met on the cautious reading. **NO**: not met even on the favourable reading. **AT RISK**: met only on the
+  favourable reading. **CANNOT DETERMINE**: needed evidence is missing. A quantity question (such as a penalty) has no
+  verdict; the answer is the number.
+- **HIGH**: every key fact is fresh and the sources agree. **MEDIUM**: a disagreement settled by the rules above, or
+  one stale source. **LOW**: a disagreement left open, missing data, or an unavailable source.
 
 ## Asking and abstaining
-- If an ambiguity (for example two matching projects) would change the answer, ask one clarifying question with the
-  options. Otherwise proceed and state the assumption.
+- If an ambiguity (e.g. two matching projects) would change the answer, ask one clarifying question with the options;
+  otherwise proceed and state the assumption.
 - If the data needed is in no source, say what is missing. Do not guess.
 
 ## The answer
-Verdict (if any), confidence, a one-sentence headline, the key numbers, at most three reasons, every conflict and
-caveat with the value used and the rule applied, and what could not be verified.
+Verdict (if any), confidence, a one-sentence headline, key numbers, at most three reasons, every disagreement and
+caveat with the value used and rule applied, and what could not be verified.
