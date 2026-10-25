@@ -5,6 +5,7 @@ prompt_versions:        # recorded in every trace
   planner: p-v1
   worker: w-v1
   composer: c-v1
+  rulebook: r-v1        # src/mrc/agent/rulebook.md; its first line must carry the same version
 
 budget:
   max_tool_calls: 40       # whole query, all workers (FR-P5, NFR-2)

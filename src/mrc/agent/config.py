@@ -10,6 +10,7 @@ from pydantic import BaseModel
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONFIG_PATH = REPO_ROOT / "configs/agent.yaml"
 WORLD_PATH = REPO_ROOT / "configs/world.yaml"
+RULEBOOK_PATH = REPO_ROOT / "src/mrc/agent/rulebook.md"
 
 
 class Budget(BaseModel):
@@ -33,6 +34,11 @@ class AgentConfig(BaseModel):
 
 def load_config(path: Path = CONFIG_PATH) -> AgentConfig:
     return AgentConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def load_rulebook() -> str:
+    """The company rulebook: policy and definitions the agent applies (not data description, not procedure)."""
+    return RULEBOOK_PATH.read_text(encoding="utf-8")
 
 
 def world_as_of() -> str:
