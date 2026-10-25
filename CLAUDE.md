@@ -25,6 +25,10 @@ baselines (B1-B4) and ablations.
 - **`instructions.md`** - rules for building. Read this before writing code; it has a
   "things to push back on" list (section 12) of shortcuts that look reasonable but
   violate the project's core stance (e.g. "let the LLM add up the quantities").
+- **The knowledge graph (`graphify-out/`)** - to get oriented in the code quickly, start with
+  `graphify query "<question>"` (and `graphify path` / `graphify explain`) instead of grepping
+  or reading files cold; see the `## graphify` section at the end of this file for the rules
+  and how to keep it current.
 
 Cite requirement/challenge IDs (`FR-C2`, `CH13`, etc.) in commits when a change maps to
 one. When a decision deviates from what `requirements.md`/`project.md` literally say
@@ -190,3 +194,30 @@ branches hold one chunk of work and merge back via a plain merge (no CI/review s
 configured yet, so no PR requirement). `main` and branches are kept in sync by
 fast-forward merge since this is currently solo, linear work - don't assume a more
 elaborate flow (rebase-heavy, protected branches) unless the user asks for one.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+This repo's specifics:
+- **The graph is local, not committed.** `graphify-out/` is in `.gitignore`. If it is missing (fresh clone) or you need it
+  rebuilt from scratch, run `/graphify .` (code is parsed with no LLM; the docs go through the host agent). `graphify`
+  is on PATH from `.venv`.
+- **What it covers:** the code (`src/`, `tests/`), the design docs (`CLAUDE.md`, `project.md`, `requirements.md`,
+  `instructions.md`, `docs/`) and the scenario cards. It does not cover `data/` or the contents of `results/traces/`
+  (read those with `python -m mrc.tracing show`). `.sql` files are not parsed (`tree_sitter_sql` is not installed), so
+  the ERP schema is in `src/mrc/mcp_servers/erp_sql/schema.sql`, not in the graph.
+- **Keeping it current:** `graphify update .` refreshes code only. After editing the docs (`project.md`,
+  `requirements.md`, `instructions.md`, `docs/`, `CLAUDE.md`), run `/graphify . --update` so concept nodes match.
+  Community names reset to hub names after a code update; `graphify label` or `/graphify` renames them.
+- **Use it for orientation, not as the contract.** Requirement and decision IDs (FR-*, CH*, D*) in the graph are
+  summaries; `requirements.md` and `project.md` stay the source of truth, so read the file before relying on or
+  changing anything the graph points at. Useful starts: `graphify query "how does <X> work"`,
+  `graphify path "Tracer" "Composer"`, `graphify explain "supply_calc"`; `GRAPH_REPORT.md` lists the god nodes and
+  communities.
