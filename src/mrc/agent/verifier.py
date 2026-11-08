@@ -53,6 +53,16 @@ def allowed(comp: Computation, evidence: list[EvidenceItem], calcs: list[CalcRes
     return nums, dates
 
 
+def states(text: str, value: Any) -> bool:
+    """Whether `text` states `value`: a number within rounding of it, a date written as it is, or the string itself."""
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        stripped = _ID.sub(" ", _DATE.sub(" ", text))
+        return any(abs(float(m.group().replace(",", "")) - float(value)) <= TOLERANCE for m in _NUMBER.finditer(stripped))
+    return str(value).lower() in text.lower()
+
+
 def unsupported(text: str, nums: set[float], dates: set[str]) -> list[str]:
     """Numbers and dates in `text` that no result supports."""
     bad = [d for d in _DATE.findall(text) if d not in dates]

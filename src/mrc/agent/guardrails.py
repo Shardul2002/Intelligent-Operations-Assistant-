@@ -87,6 +87,11 @@ class SignalBook:
 def check_answer(sub: Submission, seen: Provenance, signals: dict[str, Signal]) -> list[str]:
     """Why a submission is not acceptable yet; an empty list means it is."""
     problems = []
+    marked = [k.label for k in sub.key_numbers if k.headline]
+    if len(marked) > 1:
+        problems.append(f"{len(marked)} key numbers are marked headline ({', '.join(marked)}); mark only the one that answers the question")
+    if sub.verdict == "N/A" and not marked:
+        problems.append('a quantity answer must mark the key number that IS the answer with "headline": true')
     for k in sub.key_numbers:
         if not k.refs:
             problems.append(f"key number '{k.label}' cites nothing: refs must name the call_N / calc_N result it came from")

@@ -59,6 +59,7 @@ class KeyNumber(BaseModel):
     value: float | str | None
     unit: str | None = None
     text: str  # how it is shown, e.g. "1,246.5 kg"
+    headline: bool = False  # the figure that most directly answers the question; the card's headline must state it
     refs: list[str] = Field(default_factory=list)  # calc ids and evidence ids behind it
 
     @field_validator("refs")

@@ -11,6 +11,7 @@ questions:
 
 expected:
   verdict: "N/A"   # a quantity question, not yes/no; scored on the numbers below
+  answer_figure: penalty_inr   # the figure the question asks for: the card's headline must state it
   confidence: HIGH
   numbers:
     - contract: CTR-PRJ-1000

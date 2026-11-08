@@ -31,7 +31,8 @@ Local tools, each traced: `record_plan(steps)` first; `update_plan(steps, reason
 A fresh, short context: the question, `as_of`, the rulebook, the detected signals, every calculation result and every data
 result, each under its `[call_N]` / `[calc_N]` tag. None of the gathering conversation, and no tools. It replies with
 JSON: verdict, confidence, key numbers (each citing the results it comes from), a disclosure for every signal, assumptions
-and what could not be verified. Why a separate step: by the end of gathering the rulebook is far behind in a long
+and what could not be verified. One key number is marked as the answer to the question (D26); the composer must state it in
+the headline and the verifier checks that it does. Why a separate step: by the end of gathering the rulebook is far behind in a long
 conversation, and the first live runs mis-applied it (confidence, which figures to show) while planning, retrieval and
 calculation were fine. D22 says how to tell whether the split helped.
 

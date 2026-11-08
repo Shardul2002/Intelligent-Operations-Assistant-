@@ -15,6 +15,7 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - wrong_values  none of the card's `superseded_wrong_answer` values appears (a stale-source answer)
 - calculations  the same expected figures appear in the calculator's own results (for a material-named entry, in that
                 material's results), whatever the card chose to show
+- headline    if the card names `expected.answer_figure` (a key in `expected.numbers`), the headline states that figure
 - evidence    recall of `required_evidence` among what the run actually retrieved
 - disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
 - brevity     headline, reasons and key numbers fit the above-the-fold word budget
@@ -38,7 +39,7 @@ import yaml
 from mrc.agent.config import load_config
 from mrc.agent.models import CalcResult
 from mrc.agent.signals import detect, detect_unused_reservations
-from mrc.agent.verifier import _numbers_in
+from mrc.agent.verifier import _numbers_in, states
 from mrc.eval.evidence_keys import Retrieved
 from mrc.tracing.metrics import compute, load_events
 
@@ -202,6 +203,20 @@ def _calc_check(spec: dict[str, Any], calcs: list[CalcResult]) -> dict[str, Any]
                   ("missing from calculations: " + ", ".join(missing)) if missing else "")
 
 
+def _headline_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
+    """The headline is what a reader takes away: it must state the figure the question asks for, not a neighbouring one
+    (a contract value in place of the penalty). Only for cards that name `expected.answer_figure`."""
+    name = (spec.get("expected") or {}).get("answer_figure")
+    if not name:
+        return []
+    for block in (spec.get("expected") or {}).get("numbers") or []:
+        if name in block and "superseded_wrong_answer" not in block:
+            value = block[name]
+            return [_check("headline", f"states {name} = {value}", card["headline"][:90],
+                           "pass" if states(card["headline"], value) else "fail")]
+    return [_check("headline", f"states {name}", "-", "na", "answer_figure is not in expected.numbers")]
+
+
 def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
     exp = spec.get("expected") or {}
     card, outcome = run["card"], run["outcome"]
@@ -228,6 +243,7 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
         checks.append(_check("confidence", exp["confidence"], got, result, note))
 
     checks += _numbers_check(spec, card) if answered else [_check("numbers", "-", "no card", "fail")]
+    checks += _headline_check(spec, card) if answered else []
     calcs = _calc_results(run["calls"])
     checks.append(_calc_check(spec, calcs))
 

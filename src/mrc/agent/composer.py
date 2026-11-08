@@ -20,8 +20,10 @@ class Wording(BaseModel):
 
 def template_wording(verdict: str, comp: Computation) -> Wording:
     """Deterministic fallback used when the model's text keeps containing numbers we cannot trace."""
-    shown = "; ".join(f"{k.label} {k.text}" for k in comp.key_numbers[:4])
-    return Wording(headline=f"Verdict: {verdict}. {shown}".strip(), why=[])
+    ordered = sorted(comp.key_numbers, key=lambda k: k.text != comp.must_state)  # the answer figure first
+    shown = "; ".join(f"{k.label} {k.text}" for k in ordered[:4])
+    lead = "" if verdict == "N/A" else f"Verdict: {verdict}. "
+    return Wording(headline=f"{lead}{shown}".strip(), why=[])
 
 
 async def run(tracer: Tracer, question: str, comp: Computation, confidence: str, caveats: list[str], attempt: int,

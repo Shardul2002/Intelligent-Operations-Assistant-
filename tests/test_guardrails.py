@@ -79,3 +79,20 @@ def test_a_signal_keeps_its_id_as_it_grows_and_is_shown_to_the_agent_once():
     assert [i for i, _ in book.update([SIGNAL])] == ["sig_1"]
     assert [i for i, _ in book.update([grown, other])] == ["sig_2"]  # sig_1 was shown already
     assert book.current["sig_1"].summary.startswith("2 erp_sql")
+
+
+def _quantity(*marks):
+    numbers = [KeyNumber(label=f"n{i}", value=1588.6, text="1,588.6 kg", refs=["calc_1"], headline=m) for i, m in enumerate(marks)]
+    return _sub(verdict="N/A", key_numbers=numbers)
+
+
+def test_a_quantity_answer_must_mark_exactly_the_figure_that_answers_the_question():
+    assert check_answer(_quantity(True, False), _seen(), {}) == []
+    assert "must mark the key number that IS the answer" in check_answer(_quantity(False, False), _seen(), {})[0]
+    assert "2 key numbers are marked headline" in check_answer(_quantity(True, True), _seen(), {})[0]
+
+
+def test_a_yes_no_answer_may_mark_none_but_not_two():
+    assert check_answer(_sub(), _seen(), {}) == []  # the default answer marks nothing
+    two = [KeyNumber(label=x, value=1588.6, text="1,588.6", refs=["calc_1"], headline=True) for x in "ab"]
+    assert "2 key numbers are marked headline" in check_answer(_sub(key_numbers=two), _seen(), {})[0]

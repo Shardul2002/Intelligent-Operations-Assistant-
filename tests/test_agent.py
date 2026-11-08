@@ -51,6 +51,7 @@ def scripted(monkeypatch, tmp_path):
     answers are the answer step's replies in order."""
     seen_tool_results: list[str] = []
     answer_prompts: list[list[dict]] = []
+    composer_inputs: list[str] = []
 
     def run(script, answers=(), wording=None):
         turns, replies, n = iter(script), iter(answers), [0]
@@ -58,6 +59,7 @@ def scripted(monkeypatch, tmp_path):
         def fake_chat(tracer, client, *, model, messages, max_tokens, tools=None, extra_body=None, **_):
             system = messages[0]["content"]
             if system.startswith("[stage: composer]"):
+                composer_inputs.append(messages[1]["content"])
                 return _Response(json.dumps(wording or {"headline": "Verdict: YES.", "why": []}))
             if system.startswith("[stage: answer]"):
                 answer_prompts.append([dict(m) for m in messages])
@@ -77,6 +79,7 @@ def scripted(monkeypatch, tmp_path):
             return agent.run_sync("Can we dispatch Alpha?", tracer, AS_OF)
 
     run.tool_results, run.answer_prompts, run.trace_dir = seen_tool_results, answer_prompts, tmp_path
+    run.composer_inputs = composer_inputs
     return run
 
 
@@ -112,6 +115,31 @@ def test_a_reservation_left_out_of_a_calculation_is_shown_to_the_agent_and_clear
     assert "reservation_not_used" in first_calc and "RSV-1002" in first_calc  # shown with the calculation result
     assert "reservation_not_used" not in scripted.tool_results[4]  # not repeated: it was already shown
     assert "reservation_not_used" not in {s.kind for s in result.signals.values()}  # and it no longer applies
+
+
+def _quantity_answer():
+    from mrc.mcp_servers.erp_sql import queries as eq
+
+    qty = eq.get_stock_bulk(["MAT-0200"])["rows"][0]["qty_on_hand"]
+    key = {"label": "On hand", "value": qty, "text": f"{qty} kg", "refs": ["call_1"], "headline": True}
+    return qty, _answer(verdict="N/A", disclosed=STALE_AND_OLD, key_numbers=[key])
+
+
+GATHER_STOCK = [_call("record_plan", steps=["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")]
+
+
+def test_the_composer_is_told_the_answer_figure_and_a_headline_that_states_it_is_accepted(scripted):
+    qty, answer = _quantity_answer()
+    result = scripted(GATHER_STOCK, answers=[answer], wording={"headline": f"We hold {qty} kg of it.", "why": []})
+    assert "must_state_in_headline" in scripted.composer_inputs[0] and f"{qty} kg" in scripted.composer_inputs[0]
+    assert len(scripted.composer_inputs) == 1 and result.card.headline == f"We hold {qty} kg of it."
+
+
+def test_a_headline_without_the_answer_figure_is_sent_back_then_the_template_leads_with_it(scripted):
+    qty, answer = _quantity_answer()
+    result = scripted(GATHER_STOCK, answers=[answer], wording={"headline": "Plenty is in stock.", "why": []})
+    assert len(scripted.composer_inputs) == 2 and "the headline must state the answer figure" in scripted.composer_inputs[1]
+    assert result.card.headline == f"On hand {qty} kg"  # the fallback: no verdict prefix for a quantity, answer figure first
 
 
 def test_finishing_before_a_plan_is_refused(scripted):

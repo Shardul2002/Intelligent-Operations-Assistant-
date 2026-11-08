@@ -24,3 +24,14 @@ def test_catches_made_up_numbers_and_dates_but_allows_ids_names_and_rounding():
 def test_numbers_from_evidence_are_allowed_too():
     nums, dates = verifier.allowed(Computation(verdict="YES", key_numbers=[], calc_results=[]), evidence_from(runway_calls()), [])
     assert verifier.unsupported("STORE-A holds 358.9 kg in the ERP and 310 kg on the sheet.", nums, dates) == []
+
+
+def test_a_headline_states_a_figure_when_it_carries_that_number_in_any_formatting():
+    from mrc.agent.verifier import states
+
+    assert states("The penalty owed is INR 480,000.", 480000.0)
+    assert states("Penalty: 480000 rupees", 480000)
+    assert states("Available is 1588.6 kg", 1588.64)  # within rounding
+    assert not states("The penalty owed is INR 24,000,000.", 480000.0)  # a neighbouring figure is not the answer
+    assert not states("MAT-0200 is covered.", 200.0)  # an id is not a quantity
+    assert states("Dispatch is due 2026-11-22.", "2026-11-22") and not states("Dispatch is due soon.", "2026-11-22")

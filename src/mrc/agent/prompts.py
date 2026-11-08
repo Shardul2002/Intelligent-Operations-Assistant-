@@ -52,12 +52,15 @@ how stale or disagreeing data is settled, the verdict and the confidence.
 Reply with ONLY a JSON object, no other text:
 {{"verdict": "YES" | "NO" | "AT RISK" | "CANNOT DETERMINE" | "N/A",
   "confidence": "HIGH" | "MEDIUM" | "LOW",
-  "key_numbers": [{{"label": str, "value": number or date string, "unit": str, "text": how it is shown, "refs": ["calc_2", "call_3"]}}],
+  "key_numbers": [{{"label": str, "value": number or date string, "unit": str, "text": how it is shown, "refs": ["calc_2", "call_3"],
+                    "headline": true on the one that answers the question}}],
   "disclosed": [{{"signal_id": "sig_1", "handling": which value you used and under which rule}}],
   "assumptions": [str], "not_verified": [str]}}
 Rules:
 - key_numbers are the figures the verdict rests on (for example required against available, dates, amounts), each copied exactly
   from a result and citing the [call_N] / [calc_N] result it appears in. Never compute a number yourself.
+- Mark with "headline": true the one key number that most directly answers the question (for a quantity question, the
+  answer itself; required when the verdict is N/A). The card's headline will state exactly that figure.
 - Every listed data-quality signal must appear in "disclosed" with how you handled it under the rulebook.
 - Check your figures against your disclosures. If you say a repeated or superseded record was counted once or left out, no
   figure you cite may include it: compare each calculation's inputs with its result. A figure you cannot reconcile is not

@@ -3,7 +3,7 @@
 
 prompt_versions:        # recorded in every trace
   agent: a-v3           # gathers evidence; ends with done_gathering, ask_user or abstain (D22)
-  answer: an-v2         # the separate step that writes verdict, confidence and key numbers
+  answer: an-v3         # the separate step that writes verdict, confidence and key numbers
   composer: c-v1
   rulebook: r-v3        # src/mrc/agent/rulebook.md; its first line must carry the same version
 

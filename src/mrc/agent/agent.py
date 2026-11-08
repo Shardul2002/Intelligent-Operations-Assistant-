@@ -133,7 +133,9 @@ def _template_card(sub: Submission | None, verdict: str, headline: str, trace_id
 
 
 async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, caveats: list[str]) -> AnswerCard:
-    comp = Computation(verdict=sub.verdict, key_numbers=sub.key_numbers, calc_results=run.calcs)
+    answer = next((k for k in sub.key_numbers if k.headline), None)  # the figure the headline must state
+    comp = Computation(verdict=sub.verdict, key_numbers=sub.key_numbers, calc_results=run.calcs,
+                       must_state=answer.text if answer else None)
     confidence = "LOW" if run.violations else sub.confidence
     nums, dates = verifier.allowed(comp, run.evidence, run.calcs)
     fix: list[str] | None = None
@@ -146,13 +148,16 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
             wording = None
             break
         with tracer.stage("verifier", attempt) as stage:
-            bad = verifier.unsupported(" ".join([wording.headline, *wording.why]), nums, dates)
-            stage.done("Every number and date in the wording is supported" if not bad else f"Unsupported: {bad}",
-                       decision="continue" if not bad else "repair", detail={"unsupported": bad})
-        if not bad:
+            problems = [f"{b} appears in no result; remove it or use a number from key_numbers"
+                        for b in verifier.unsupported(" ".join([wording.headline, *wording.why]), nums, dates)]
+            if answer and not verifier.states(wording.headline, answer.value):
+                problems.append(f"the headline must state the answer figure {answer.text}")
+            stage.done("The wording is supported and states the answer figure" if not problems else "; ".join(problems),
+                       decision="continue" if not problems else "repair", detail={"problems": problems})
+        if not problems:
             break
-        tracer.repair(f"wording cites figures no result supports: {bad}")
-        fix, wording = [f"{b} appears in no result; remove it or use a number from key_numbers" for b in bad], None
+        tracer.repair("wording refused: " + "; ".join(problems))
+        fix, wording = problems, None
     if wording is None:
         wording = composer.template_wording(sub.verdict, comp)
     return AnswerCard(verdict=sub.verdict, confidence=confidence, headline=wording.headline, key_numbers=sub.key_numbers,

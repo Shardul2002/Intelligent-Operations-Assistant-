@@ -188,3 +188,14 @@ def test_scores_go_in_a_sidecar_and_several_runs_make_a_table(tmp_path):
     assert json.loads(sidecar.read_text(encoding="utf-8"))["score"] == written["score"]
     table = render_table([result, result]).splitlines()
     assert len(table) == 3 and table[0].split()[:3] == ["run", "behaviour", "verdict"]
+
+
+def test_the_headline_must_state_the_figure_the_question_asks_for_not_a_neighbouring_one(tmp_path):
+    spec = {**CARD, "expected": {"verdict": "N/A", "answer_figure": "penalty_inr",
+                                 "numbers": [{"contract_value_inr": 24000000, "penalty_inr": 480000, "tolerance": 0.0}]}}
+    keys = [{"label": "Penalty", "value": 480000, "text": "INR 480,000", "refs": ["calc_1"]}]
+    bad = _card(verdict="N/A", headline="The penalty owed is INR 24,000,000.", key_numbers=keys)
+    good = _card(verdict="N/A", headline="The penalty owed is INR 480,000.", key_numbers=keys)
+    assert _by_id(_score(tmp_path, card=bad, spec=spec)[0])["headline"]["result"] == "fail"
+    assert _by_id(_score(tmp_path, card=good, spec=spec)[0])["headline"]["result"] == "pass"
+    assert "headline" not in _by_id(_score(tmp_path)[0])  # a card that names no answer figure has no such check
