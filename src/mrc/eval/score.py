@@ -1,0 +1,258 @@
+"""Score a B4 trace against its scenario card (requirements.md 11.3). Deterministic: no LLM judge, no clock.
+
+    python -m mrc.eval.score results/traces/<run>.jsonl [more traces ...]       # card found from the trace's scenario id
+    python -m mrc.eval.score <trace> --card scenarios/dev/<card>.yaml --no-write
+
+Everything is read from the trace alone (the agent records its final card in the `agent` stage output), so a run can be
+scored later, or again after the scorer improves. Scores go in the sidecar `<trace_id>.scores.json` (tracing README).
+
+Checks, each pass / partial / fail / na, with expected and observed shown:
+- behaviour   answered, clarified or abstained as the card allows (`clarification_ok`, `abstain_expected`)
+- verdict     equals `expected.verdict`
+- confidence  equals `expected.confidence`; lower is partial (cautious), higher is a fail (overconfident)
+- numbers     every non-zero number and ISO date in `expected.numbers` appears on the card within tolerance; usable-now
+              plus inbound may be shown as one available total (usable_now + inbound_by_date)
+- wrong_values  none of the card's `superseded_wrong_answer` values appears (a stale-source answer)
+- evidence    recall of `required_evidence` among what the run actually retrieved
+- disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
+- brevity     headline, reasons and key numbers fit the above-the-fold word budget
+
+Known limits: "numbers" looks for a value anywhere on the card, not tied to a material, so a small integer can match by
+coincidence; zero-valued expectations are not checked (a 0 is on too many cards). Planted-defect recall needs
+data/truth/ and is not scored yet. Verdict/numbers/confidence of free-text answers (B2) are not scored: B4 only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from mrc.agent.config import load_config
+from mrc.agent.signals import detect
+from mrc.agent.verifier import _numbers_in
+from mrc.eval.evidence_keys import Retrieved
+from mrc.tracing.metrics import compute, load_events
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FOLD_WORDS = 150  # requirements.md 11.3, brevity: above-the-fold words at most 150
+MIN_TOLERANCE = 0.005  # a card tolerance of 0 still allows for a rounded figure
+LEVEL = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+# ---- reading the inputs ---------------------------------------------------------------------------------------------
+
+def find_card(scenario_id: str) -> Path:
+    for path in sorted((REPO_ROOT / "scenarios").glob(f"*/{scenario_id}.yaml")):
+        return path
+    raise FileNotFoundError(f"no scenario card named {scenario_id!r} under scenarios/")
+
+
+def read_run(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The facts of a run, taken from its trace: outcome, card, tool calls, as_of."""
+    start = next((e for e in events if e["event"] == "trace_start"), {})
+    # The last stage that recorded an outcome: `answer` for an answered run, `agent` if it clarified, abstained or failed.
+    # An agent stage that only finished gathering (outcome "gathered") is not an ending.
+    end = next((e for e in reversed(events) if e["event"] == "stage_end" and e.get("stage") in ("answer", "agent")
+                and isinstance(e.get("detail"), dict) and e["detail"].get("outcome") not in (None, "gathered")), None)
+    detail = (end or {}).get("detail") or {}
+    calls = [(e["server"], e["tool"], e.get("args") or {}, (e.get("detail") or {}).get("result", ""))
+             for e in events if e["event"] == "tool_call"]
+    return {"scenario": start.get("scenario"), "system": start.get("system"), "as_of": start.get("as_of"),
+            "outcome": detail.get("outcome") or "incomplete", "card": detail.get("card"),
+            "violations": detail.get("violations") or [], "submission": detail.get("submission") or {},
+            "calls": calls}
+
+
+# ---- the checks ---------------------------------------------------------------------------------------------------
+
+def _check(cid: str, expected: Any, observed: Any, result: str, note: str = "") -> dict[str, Any]:
+    return {"id": cid, "expected": expected, "observed": observed, "result": result, "note": note}
+
+
+def _card_text(card: dict[str, Any]) -> list[Any]:
+    """Everything a reader sees on the card, as values to pull numbers and dates from."""
+    return [card.get("headline"), card.get("why"), card.get("conflicts_and_caveats"),
+            [(k.get("value"), k.get("text")) for k in card.get("key_numbers") or []]]
+
+
+def _scalars(block: dict[str, Any]) -> list[tuple[str, float | str]]:
+    """The numbers and ISO dates a card expects, by name. Identifiers, text and zeros are not checkable."""
+    out: list[tuple[str, float | str]] = []
+    for key, value in block.items():
+        if key == "tolerance" or isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            out.append((key, float(value)))
+        elif isinstance(value, str) and ISO_DATE.fullmatch(value):
+            out.append((key, value))
+        elif isinstance(value, list):
+            out += [(f"{key}[{i}]", float(v)) for i, v in enumerate(value)
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return [(k, v) for k, v in out if v != 0.0]
+
+
+def _found(value: float | str, nums: set[float], text: str, tol: float) -> bool:
+    if isinstance(value, str):
+        return value in text
+    return any(abs(value - n) <= max(tol, MIN_TOLERANCE) for n in nums)
+
+
+def _numbers_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
+    values = _card_text(card)
+    nums = set(_numbers_in(values))
+    text = json.dumps(values, default=str)
+    checks: list[dict[str, Any]] = []
+    expected, wrong, totals = [], [], []
+    for block in (spec.get("expected") or {}).get("numbers") or []:
+        if "superseded_wrong_answer" in block:
+            wrong += _scalars(block["superseded_wrong_answer"])
+        else:
+            tol = float(block.get("tolerance") or 0.0)
+            scalars = _scalars(block)
+            expected += [(k, v, tol) for k, v in scalars]
+            by_name = dict(scalars)
+            if "usable_now" in by_name and "inbound_by_date" in by_name:
+                # "available" is usable now plus inbound (rulebook): showing the total covers both parts
+                totals.append((by_name["usable_now"] + by_name["inbound_by_date"], tol,
+                               {("usable_now", by_name["usable_now"]), ("inbound_by_date", by_name["inbound_by_date"])}))
+    if expected:
+        hits = {(k, v) for k, v, tol in expected if _found(v, nums, text, tol)}
+        via_total = [total for total, tol, parts in totals if _found(total, nums, text, tol) and not parts <= hits]
+        for total, tol, parts in totals:
+            if _found(total, nums, text, tol):
+                hits |= parts
+        missing = [f"{k}={v:g}" if isinstance(v, float) else f"{k}={v}" for k, v, tol in expected if (k, v) not in hits]
+        result = "pass" if not missing else "partial" if hits else "fail"
+        note = ("missing: " + ", ".join(missing)) if missing else ""
+        if via_total:
+            note = (note + "; " if note else "") + "usable + inbound shown as available total(s): " + ", ".join(f"{t:g}" for t in via_total)
+        checks.append(_check("numbers", f"{len(expected)} figures", f"{len(hits)} found", result, note))
+    else:
+        checks.append(_check("numbers", "none checkable", "-", "na"))
+    if wrong:
+        good = [v for _, v, _ in expected if not isinstance(v, str)]
+        present = [f"{k}={v:g}" if isinstance(v, float) else f"{k}={v}" for k, v in wrong
+                   if _found(v, nums, text, 0.0) and not any(isinstance(v, float) and abs(v - g) <= MIN_TOLERANCE for g in good)]
+        checks.append(_check("wrong_values", "none of the superseded values", ", ".join(present) or "none",
+                             "fail" if present else "pass"))
+    return checks
+
+
+def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
+    exp = spec.get("expected") or {}
+    card, outcome = run["card"], run["outcome"]
+    checks: list[dict[str, Any]] = []
+
+    # behaviour: did it do what the card allows (answer, ask, or abstain)?
+    want = "abstain" if spec.get("abstain_expected") else "answer"
+    allowed = {"abstain": {"abstained"}, "answer": {"answered"} | ({"clarify"} if spec.get("clarification_ok") else set())}[want]
+    checks.append(_check("behaviour", want if not spec.get("clarification_ok") else "answer or clarify", outcome,
+                         "pass" if outcome in allowed else "fail"))
+
+    answered = outcome == "answered" and card is not None
+    checks.append(_check("verdict", exp.get("verdict"), card["verdict"] if card else None,
+                         "pass" if answered and card["verdict"] == exp.get("verdict") else "fail"))
+    if exp.get("confidence"):
+        got = card["confidence"] if card else None
+        if not answered:
+            result = "fail"
+        elif LEVEL[got] == LEVEL[exp["confidence"]]:
+            result = "pass"
+        else:
+            result = "partial" if LEVEL[got] < LEVEL[exp["confidence"]] else "fail"
+        note = "lowered by an unresolved guardrail problem" if run["violations"] and got == "LOW" else ""
+        checks.append(_check("confidence", exp["confidence"], got, result, note))
+
+    checks += _numbers_check(spec, card) if answered else [_check("numbers", "-", "no card", "fail")]
+
+    retrieved = Retrieved(run["calls"])
+    required = spec.get("required_evidence") or []
+    if required:
+        missing = [r.split("  #")[0].strip() for r in required if not retrieved.has(r)]
+        recall = (len(required) - len(missing)) / len(required)
+        result = "pass" if not missing else "partial" if len(missing) < len(required) else "fail"
+        checks.append(_check("evidence", f"{len(required)} items", f"recall {recall:.0%}", result,
+                             ("missing: " + ", ".join(missing)) if missing else ""))
+
+    detected = detect(retrieved.evidence, run["as_of"], load_config()) if run["as_of"] else []
+    disclosed = len((run["submission"] or {}).get("disclosed") or [])
+    ok = answered and not run["violations"] and disclosed >= len(detected)
+    checks.append(_check("disclosure", f"{len(detected)} signals disclosed", f"{disclosed} disclosed", "pass" if ok else "fail",
+                         "; ".join(run["violations"])[:240] if run["violations"] else ""))
+
+    if answered:
+        words = len(" ".join(str(x) for x in [card["headline"], *card["why"],
+                                              *[f"{k['label']} {k['text']}" for k in card["key_numbers"]]]).split())
+        checks.append(_check("brevity", f"<= {FOLD_WORDS} words", f"{words} words", "pass" if words <= FOLD_WORDS else "fail"))
+
+    counts = {r: sum(c["result"] == r for c in checks) for r in ("pass", "partial", "fail")}
+    scored = sum(counts.values())
+    m = compute(events)
+    t = m["totals"]
+    return {"trace_id": m["trace_id"], "scenario": run["scenario"], "system": run["system"], "outcome": outcome,
+            "checks": checks, "counts": counts, "score": round((counts["pass"] + 0.5 * counts["partial"]) / scored, 3) if scored else None,
+            "metrics": {"duration_s": m["duration_s"], "llm_calls": t["llm_calls"], "tool_calls": t["tool_calls"],
+                        "calc_calls": sum(1 for s, *_ in run["calls"] if s == "supply_calc"), "replans": t["replans"],
+                        "repairs": t["repairs"], "prompt_tokens": t["prompt_tokens"], "completion_tokens": t["completion_tokens"]}}
+
+
+def score_file(trace: Path, card: Path | None = None, write: bool = True) -> dict[str, Any]:
+    events = load_events(trace)
+    run = read_run(events)
+    spec = yaml.safe_load((card or find_card(run["scenario"])).read_text(encoding="utf-8"))
+    result = score_run(run, spec, events)
+    if write:
+        trace.with_name(trace.name.removesuffix(".jsonl") + ".scores.json").write_text(
+            json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    return result
+
+
+# ---- printing -----------------------------------------------------------------------------------------------------
+
+def render(result: dict[str, Any]) -> str:
+    out = [f"{result['trace_id']}   outcome: {result['outcome']}   score: {result['score']}   "
+           f"({result['counts']['pass']} pass / {result['counts']['partial']} partial / {result['counts']['fail']} fail)"]
+    for c in result["checks"]:
+        line = f"  {c['result']:<7} {c['id']:<13} expected {c['expected']!s:<28} got {c['observed']!s}"
+        out.append(line + (f"   [{c['note']}]" if c["note"] else ""))
+    m = result["metrics"]
+    out.append(f"  tool calls {m['tool_calls']} (calculator {m['calc_calls']}), llm calls {m['llm_calls']}, "
+               f"replans {m['replans']}, repairs {m['repairs']}, {m['prompt_tokens']:,} tokens in, {m['duration_s']}s")
+    return "\n".join(out)
+
+
+def render_table(results: list[dict[str, Any]]) -> str:
+    ids = list(dict.fromkeys(c["id"] for r in results for c in r["checks"]))
+    mark = {"pass": "ok", "partial": "~", "fail": "FAIL", "na": "-"}
+    rows = [["run", *ids, "score", "tools", "secs"]]
+    for r in results:
+        by = {c["id"]: mark[c["result"]] for c in r["checks"]}
+        rows.append([r["trace_id"][:15], *[by.get(i, "") for i in ids], str(r["score"]), str(r["metrics"]["tool_calls"]),
+                     str(r["metrics"]["duration_s"])])
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows)
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("traces", nargs="+", type=Path, help="B4 trace files (.jsonl)")
+    parser.add_argument("--card", type=Path, help="scenario card; default: found from the trace's scenario id")
+    parser.add_argument("--no-write", action="store_true", help="do not write the .scores.json sidecar")
+    args = parser.parse_args()
+    results = [score_file(t, args.card, write=not args.no_write) for t in args.traces]
+    for r in results:
+        print(render(r) + "\n")
+    if len(results) > 1:
+        print(render_table(results))
+
+
+if __name__ == "__main__":
+    main()
