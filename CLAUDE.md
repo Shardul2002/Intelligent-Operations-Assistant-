@@ -78,6 +78,13 @@ touching provider config. A live B2 run can take anywhere from ~10 s to several 
 Read a trace: `python -m mrc.tracing show <trace.jsonl> [--full | --stage agent]`, or
 `python -m mrc.tracing metrics <trace.jsonl>`.
 
+Score B4 runs against their scenario card (deterministic, from the trace alone; several traces print a comparison table
+and each writes a `<trace_id>.scores.json` sidecar):
+
+```
+python -m mrc.eval.score results/traces/<run>.jsonl [more traces ...]
+```
+
 Environment notes (this dev machine): the project venv is `.venv` (plain `python` resolves
 to it). PyPI downloads time out intermittently - install with
 `pip install --default-timeout 60 --retries 3 <pkg>` one package at a time, and check pip's
@@ -179,10 +186,10 @@ Every run writes an append-only JSONL trace to `results/traces/` (plus a readabl
   sidecar `<trace_id>.scores.json`.
 - Add a new event name only in `events.py` (and `README.md`; a test checks they agree).
 
-### B4: a runtime-planning agent (`docs/design/b4-pipeline.md`, `project.md` D19)
+### B4: a runtime-planning agent plus a separate answer step (`docs/design/b4-pipeline.md`, `project.md` D19, D22)
 
-The agent decides the path at runtime (which project or material, source, tool, calculation); **do not code plans or
-per-question-type recipes.** Three kinds of context steer it, and each wrong path is fixed in the right one:
+The gathering agent decides the path at runtime (which project or material, source, tool, calculation); **do not code plans or
+per-question-type recipes.** A second step, in a fresh context, writes the verdict, confidence and key numbers from what was gathered (D22). Three kinds of context steer it, and each wrong path is fixed in the right one:
 - **Data guides** (`guide.md` per MCP server, resource `guide://<server>`): what a source contains. Facts only.
 - **The rulebook** (`src/mrc/agent/rulebook.md`, versioned in `configs/agent.yaml`): company policy only - definitions,
   which source to trust, what to do when data is stale or sources disagree, confidence grading. No tool names, no
@@ -211,6 +218,16 @@ branches hold one chunk of work and merge back via a plain merge (no CI/review s
 configured yet, so no PR requirement). `main` and branches are kept in sync by
 fast-forward merge since this is currently solo, linear work - don't assume a more
 elaborate flow (rebase-heavy, protected branches) unless the user asks for one.
+
+### Review before committing (the user's rule)
+
+**Never run `git commit`, `git merge` or `git push` until the user has reviewed the changed files and said to commit
+in that message.** Agreeing to a plan, a design, or "go ahead" on a step is not approval to commit. This covers every
+file: code, tests, docs, the rulebook, data guides, scenario cards, configs, `CLAUDE.md` itself.
+- Make the edits, run the tests, then stop: list what changed (`git status`), say what each file does, and wait. Point
+  to the files worth reading (a rulebook or guide is read in full; code by its diff).
+- Commit only when asked, and only what was reviewed. If the user asks for changes, make them and wait again.
+- Do not create commits "as a checkpoint" or to keep history tidy. Uncommitted work on a feature branch is fine.
 
 ## graphify
 
