@@ -199,3 +199,13 @@ def test_the_headline_must_state_the_figure_the_question_asks_for_not_a_neighbou
     assert _by_id(_score(tmp_path, card=bad, spec=spec)[0])["headline"]["result"] == "fail"
     assert _by_id(_score(tmp_path, card=good, spec=spec)[0])["headline"]["result"] == "pass"
     assert "headline" not in _by_id(_score(tmp_path)[0])  # a card that names no answer figure has no such check
+
+
+def test_a_range_answer_figure_needs_both_ends_in_the_headline(tmp_path):
+    spec = {**CARD, "expected": {"verdict": "N/A", "answer_figure": "cover",
+                                 "numbers": [{"cover": [108.7, 113.2], "tolerance": 1.0}]}}
+    keys = [{"label": "Cover", "value": "108.7 - 113.2", "text": "108.7 to 113.2 days", "refs": ["calc_1"]}]
+    both = _card(verdict="N/A", headline="Cover is 108.7 to 113.2 days.", key_numbers=keys)
+    one = _card(verdict="N/A", headline="Cover is about 108.7 days.", key_numbers=keys)
+    assert _by_id(_score(tmp_path, card=both, spec=spec)[0])["headline"]["result"] == "pass"
+    assert _by_id(_score(tmp_path, card=one, spec=spec)[0])["headline"]["result"] == "fail"

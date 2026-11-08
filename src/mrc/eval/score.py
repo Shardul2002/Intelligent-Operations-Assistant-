@@ -212,8 +212,9 @@ def _headline_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str
     for block in (spec.get("expected") or {}).get("numbers") or []:
         if name in block and "superseded_wrong_answer" not in block:
             value = block[name]
+            ends = value if isinstance(value, list) else [value]  # a range is stated when both ends are
             return [_check("headline", f"states {name} = {value}", card["headline"][:90],
-                           "pass" if states(card["headline"], value) else "fail")]
+                           "pass" if all(states(card["headline"], v) for v in ends) else "fail")]
     return [_check("headline", f"states {name}", "-", "na", "answer_figure is not in expected.numbers")]
 
 

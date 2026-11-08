@@ -8,11 +8,12 @@ as_of: "2026-10-19"
 
 questions:
   - "How long can we support 25mm MS plate for Type B projects?"
-  - "Is our MS Plate 25mm stock enough to cover Type B project demand? Check the stores sheets too."
+  - "How many days of cover do we have on MS Plate 25mm for Type B project demand? Check the stores sheets too."
 
 expected:
-  verdict: "YES"
-  confidence: MEDIUM   # one planted source conflict (EXC-001); the verdict survives either value
+  verdict: "N/A"   # a quantity question (how long / how many days), not yes/no; scored on the numbers below
+  answer_figure: days_of_cover_range   # the headline must state both ends of the range
+  confidence: MEDIUM   # one planted source conflict (EXC-001); the range survives either value
   numbers:
     - material: MAT-0211
       type_b_projects: [PRJ-1001]
@@ -53,7 +54,7 @@ notes: >
   Quality hold agrees (35.9 kg in both). The conflict must be SURFACED, not silently resolved
   by picking one source: the answer should give both usable totals (1246.5 vs 1197.6 kg) or
   state the lower one as the conservative basis (project.md D7) and name the 48.9 kg
-  discrepancy. Verdict is YES under either figure, and the cover range differs by under 5
+  discrepancy. Both question phrasings ask for a duration, so the verdict is N/A and the answer is the cover range; it differs by under 5
   days, which is why this is MEDIUM confidence rather than LOW.
 
   CH5/CH6 (parsing and units): STORE-A stores quantities as text with the unit embedded
