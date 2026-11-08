@@ -2,12 +2,16 @@
 # Company policy lives in src/mrc/agent/rulebook.md; this file holds only the numbers code needs.
 
 prompt_versions:        # recorded in every trace
+  agent: a-v3           # gathers evidence; ends with done_gathering, ask_user or abstain (D22)
+  answer: an-v2         # the separate step that writes verdict, confidence and key numbers
   composer: c-v1
-  rulebook: r-v2        # src/mrc/agent/rulebook.md; its first line must carry the same version
+  rulebook: r-v3        # src/mrc/agent/rulebook.md; its first line must carry the same version
 
 budget:
   max_tool_calls: 40    # whole query (FR-P5, NFR-2)
   max_replans: 2        # times the agent may revise its plan (FR-P4)
+  max_repairs: 2        # times a guardrail may send the agent back (rejected calculation inputs or answer) before the card drops to LOW
+  max_llm_rounds: 60    # model turns in the agent loop, a backstop against a loop that never submits
 
 # Thresholds the rulebook states ("When a source is stale"). Code uses them only to DETECT stale data
 # (signals.py); the agent decides what to do about it. tests/test_rulebook.py keeps the two in step.

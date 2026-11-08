@@ -43,6 +43,13 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "extra_body": {},
         "max_tokens": 3500,  # no TPM/reasoning-token constraint like the other two providers
     },
+    "ollama": {
+        "base_url": "http://localhost:11434/v1",
+        "api_key_env": None,  # a local server needs no key; the client library just wants a non-empty string
+        "default_model": "qwen3.5:4b",
+        "extra_body": {},
+        "max_tokens": 2500,  # local: no rate limit or bill, but a small model slows down as the output grows
+    },
 }
 
 
@@ -72,4 +79,5 @@ def max_tokens() -> int:
 
 def client() -> OpenAI:
     cfg = _provider()
-    return OpenAI(base_url=cfg["base_url"], api_key=os.environ[cfg["api_key_env"]])
+    key_env = cfg["api_key_env"]
+    return OpenAI(base_url=cfg["base_url"], api_key=os.environ[key_env] if key_env else "ollama")

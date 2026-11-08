@@ -19,7 +19,7 @@ python -m mrc.tracing metrics <trace.jsonl>                  # counts per stage 
 
 | Question | Where |
 |---|---|
-| What plan did the agent make? | `show --stage agent` (the plan it recorded, and every revision, are in the stage output and its `replan` events) |
+| What plan did the agent make? | `show --stage agent` (the plan it recorded, and every revision, are in the stage output and its `replan` events); `show --stage answer` for the separate answer step |
 | Why did it replan / retry / repair? | `[replan]`, `[retry]`, `[repair]` lines in the timeline; each has a plain-text reason |
 | How many retries happened? | `TOTAL` line (llm retries, replans, repairs), or per stage in `metrics` |
 | Where did the time go? | stage durations in the timeline; `llm_retry` waits show rate-limit delays |

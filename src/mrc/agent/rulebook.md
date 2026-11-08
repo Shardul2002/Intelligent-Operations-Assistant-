@@ -1,4 +1,4 @@
-# Company rulebook (version r-v2)
+# Company rulebook (version r-v3)
 
 Policy for judging material readiness. Not a description of the data (see the data guides) and not a procedure.
 
@@ -53,5 +53,7 @@ entry; state that assumption.
 - If the data needed is in no source, say what is missing. Do not guess.
 
 ## The answer
-Verdict (if any), confidence, a one-sentence headline, key numbers, at most three reasons, every disagreement and
-caveat with the value used and rule applied, and what could not be verified.
+Verdict (if any), confidence, a one-sentence headline, at most six key numbers, at most three reasons, every disagreement
+and caveat with the value used and rule applied, and what could not be verified. Key numbers are the figures the verdict
+rests on: for a readiness question, required against available for the items that decide it; otherwise the amount, date
+or total asked for.

@@ -4,7 +4,7 @@ import re
 
 from mrc.agent.config import load_config, load_rulebook
 
-MAX_WORDS = 650  # was 600 until the source-priority order and stale-data actions were added (r-v2)
+MAX_WORDS = 670  # was 600 until the source-priority order and stale-data actions were added (r-v2), 650 until key-number guidance (r-v3)
 SECTIONS = ("Definitions", "Which source to trust", "When a source is stale", "When sources still disagree", "Numbers",
             "Verdicts and confidence", "Asking and abstaining", "The answer")
 PROCEDURE_OR_DATA = re.compile(r"(get_\w+|find_\w+|read_table|supply_calc|erp_sql|excel_files|doc_store|SQL|MCP)")

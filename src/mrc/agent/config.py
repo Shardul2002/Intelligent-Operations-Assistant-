@@ -16,6 +16,8 @@ RULEBOOK_PATH = REPO_ROOT / "src/mrc/agent/rulebook.md"
 class Budget(BaseModel):
     max_tool_calls: int
     max_replans: int
+    max_repairs: int
+    max_llm_rounds: int
 
 
 class Tolerance(BaseModel):

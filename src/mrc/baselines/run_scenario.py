@@ -7,6 +7,7 @@ readable .timeline.txt beside it); see src/mrc/tracing/README.md for how to read
 Usage:
     python -m mrc.baselines.run_scenario scenarios/dev/qf1_alpha_dispatch_sql_only_01.yaml
     python -m mrc.baselines.run_scenario scenarios/dev/qf1_alpha_dispatch_sql_only_01.yaml --baseline b1
+    python -m mrc.baselines.run_scenario scenarios/dev/qf1_alpha_dispatch_sql_only_01.yaml --baseline b4
     python -m mrc.baselines.run_scenario <card> --trace-dir /tmp/scratch      # keep a throwaway run out of results/
 """
 
@@ -20,6 +21,8 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
+from mrc.agent import agent as b4_agent
+from mrc.agent.config import load_config
 from mrc.baselines import b1_no_tools, b2_single_agent, llm_client
 from mrc.tracing.tracer import DEFAULT_OUT_DIR, Tracer
 
@@ -30,7 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path, help="Path to a scenario card YAML file")
     parser.add_argument("--question-index", type=int, default=0, help="Which question variant to ask")
-    parser.add_argument("--baseline", choices=["b1", "b2"], default="b2")
+    parser.add_argument("--baseline", choices=["b1", "b2", "b4"], default="b2")
     parser.add_argument("--trace-dir", type=Path, default=DEFAULT_OUT_DIR, help="Where to write the trace")
     args = parser.parse_args()
 
@@ -38,18 +41,27 @@ def main() -> None:
     question = card["questions"][args.question_index]
     print(f"Q: {question}\n")
 
-    prompt = {"b1": b1_no_tools.PROMPT_VERSION, "b2": b2_single_agent.PROMPT_VERSION}[args.baseline]
+    prompt = {"b1": b1_no_tools.PROMPT_VERSION, "b2": b2_single_agent.PROMPT_VERSION}.get(args.baseline)
+    versions = load_config().prompt_versions if args.baseline == "b4" else {"system_prompt": prompt}
     with Tracer(
         args.trace_dir, question=question, system=args.baseline, scenario=card["id"], as_of=card.get("as_of"),
-        model=llm_client.model(), prompt_versions={"system_prompt": prompt},
+        model=llm_client.model(), prompt_versions=versions,
         config={"provider": os.environ.get("LLM_PROVIDER", "groq"), "max_tokens": llm_client.max_tokens(),
                 "question_index": args.question_index,
-                "servers": sorted(b2_single_agent.SERVERS) if args.baseline == "b2" else []},
+                "servers": sorted(b2_single_agent.SERVERS) if args.baseline in ("b2", "b4") else []},
     ) as tracer:
         if args.baseline == "b1":
             answer = b1_no_tools.run(question, tracer)
             print("--- answer (B1: no tools) ---")
             print(answer)
+        elif args.baseline == "b4":
+            result = b4_agent.run_sync(question, tracer, card.get("as_of"))
+            print(f"--- B4 outcome: {result.outcome} ---")
+            if result.question_for_user:
+                print(result.question_for_user)
+            if result.card:
+                print(result.card.model_dump_json(indent=2))
+            print(f"\n(tool_calls={result.tool_calls}, unresolved_violations={len(result.violations)})")
         else:
             result = b2_single_agent.run_sync(question, tracer)
             print("--- tool calls ---")

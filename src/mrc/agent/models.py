@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Verdict = Literal["YES", "NO", "AT RISK", "CANNOT DETERMINE", "N/A"]  # N/A: a quantity question, scored on numbers
 Confidence = Literal["HIGH", "MEDIUM", "LOW"]
@@ -34,6 +34,7 @@ class Signal(BaseModel):
     agent's decision under the rulebook; the guardrails only check that the answer discloses it."""
 
     kind: Literal["source_disagreement", "possible_duplicate", "stale_record", "old_count", "unit_missing"]
+    key: str = ""  # what the signal is about, stable as more evidence arrives, so the same signal keeps its id
     summary: str  # one plain sentence, what a reader of the card should be told
     entity: dict[str, Any] = Field(default_factory=dict)
     values: list[dict[str, Any]] = Field(default_factory=list)
@@ -59,6 +60,12 @@ class KeyNumber(BaseModel):
     text: str  # how it is shown, e.g. "1,246.5 kg"
     refs: list[str] = Field(default_factory=list)  # calc ids and evidence ids behind it
 
+    @field_validator("refs")
+    @classmethod
+    def _bare_refs(cls, refs: list[str]) -> list[str]:
+        """The agent sees results tagged '[call_3]'; accept the tag as shown as well as the bare id."""
+        return [r.strip().strip("[]()").strip() for r in refs]
+
 
 class AnswerCard(BaseModel):
     verdict: Verdict
@@ -81,3 +88,35 @@ class Computation(BaseModel):
     facts: dict[str, Any] = Field(default_factory=dict)  # plain numbers the Composer may also cite (counts, dates)
     complete: bool = True  # False if a needed input or calc was missing
     must_state: str | None = None  # the figure that IS the answer (e.g. "480,000 INR"); the headline must contain it
+
+
+class Disclosure(BaseModel):
+    """The agent's statement about one detected signal: which value it used and under which rule."""
+
+    signal_id: str
+    handling: str
+
+
+class Submission(BaseModel):
+    """What the answer step hands in. The wording of the card is written afterwards from this."""
+
+    verdict: Verdict
+    confidence: Confidence
+    key_numbers: list[KeyNumber] = Field(default_factory=list)
+    disclosed: list[Disclosure] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    not_verified: list[str] = Field(default_factory=list)
+
+
+class AgentResult(BaseModel):
+    """How a run ended. `card` is set unless the agent asked the user a question."""
+
+    outcome: Literal["answered", "clarify", "abstained", "budget_exceeded", "failed"]
+    card: AnswerCard | None = None
+    question_for_user: str | None = None
+    plan: list[str] = Field(default_factory=list)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    calcs: list[CalcResult] = Field(default_factory=list)
+    signals: dict[str, Signal] = Field(default_factory=dict)
+    violations: list[str] = Field(default_factory=list)  # guardrail problems the agent did not fix
+    tool_calls: int = 0

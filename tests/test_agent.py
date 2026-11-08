@@ -1,0 +1,204 @@
+"""The B4 loop with a scripted model and the real MCP servers: the guardrails must hold whatever the model does.
+No API key and no network; the model's replies are fixed, the tools are the real ones. The gathering agent, the answer
+step and the composer are told apart by their system prompt's [stage: ...] tag."""
+
+import json
+
+import pytest
+
+from mrc.agent import agent
+from mrc.tracing.tracer import Tracer
+
+AS_OF = "2026-10-19"
+
+
+class _Fn:
+    def __init__(self, name, args):
+        self.name, self.arguments = name, json.dumps(args)
+
+
+class _Call:
+    def __init__(self, i, name, args):
+        self.id, self.function = f"t{i}", _Fn(name, args)
+
+    def model_dump(self):
+        return {"id": self.id, "type": "function", "function": {"name": self.function.name, "arguments": self.function.arguments}}
+
+
+class _Response:
+    def __init__(self, content=None, calls=()):
+        msg = type("Msg", (), {"content": content, "tool_calls": list(calls) or None})()
+        self.choices = [type("Choice", (), {"message": msg, "finish_reason": "stop"})()]
+        self.usage = None
+
+
+def _call(name, **args):
+    return ("call", name, args)
+
+
+def _answer(**kw):
+    """What the answer step replies: JSON text."""
+    return json.dumps({"verdict": "YES", "confidence": "MEDIUM", "key_numbers": [], "disclosed": [], **kw})
+
+
+STALE_AND_OLD = [{"signal_id": "sig_1", "handling": "used the system value"},
+                 {"signal_id": "sig_2", "handling": "no fresher count exists"}]  # what get_stock for MAT-0200 raises
+
+
+@pytest.fixture
+def scripted(monkeypatch, tmp_path):
+    """Returns run(script, answers, wording): script is the tool calls the gathering agent makes, one per turn;
+    answers are the answer step's replies in order."""
+    seen_tool_results: list[str] = []
+    answer_prompts: list[list[dict]] = []
+
+    def run(script, answers=(), wording=None):
+        turns, replies, n = iter(script), iter(answers), [0]
+
+        def fake_chat(tracer, client, *, model, messages, max_tokens, tools=None, extra_body=None, **_):
+            system = messages[0]["content"]
+            if system.startswith("[stage: composer]"):
+                return _Response(json.dumps(wording or {"headline": "Verdict: YES.", "why": []}))
+            if system.startswith("[stage: answer]"):
+                answer_prompts.append([dict(m) for m in messages])
+                return _Response(next(replies))
+            if messages[-1]["role"] == "tool":
+                seen_tool_results.append(messages[-1]["content"])
+            step = next(turns)  # one call, or a list of calls made together in one turn
+            calls = []
+            for _, name, args in step if isinstance(step, list) else [step]:
+                n[0] += 1
+                calls.append(_Call(n[0], name, args))
+            return _Response(calls=calls)
+
+        monkeypatch.setattr("mrc.tracing.llm.chat", fake_chat)
+        monkeypatch.setattr("mrc.baselines.llm_client.client", lambda: None)
+        with Tracer(tmp_path, question="q", system="b4", as_of=AS_OF) as tracer:
+            return agent.run_sync("Can we dispatch Alpha?", tracer, AS_OF)
+
+    run.tool_results, run.answer_prompts, run.trace_dir = seen_tool_results, answer_prompts, tmp_path
+    return run
+
+
+def test_a_data_tool_before_a_plan_is_refused(scripted):
+    result = scripted([_call("erp_sql__get_project", project_id="PRJ-1000"), _call("abstain", reason="x")])
+    assert "Record a plan" in scripted.tool_results[0]
+    assert result.outcome == "abstained" and result.tool_calls == 0
+
+
+def test_several_independent_calls_in_one_turn_are_all_run_and_each_tagged(scripted):
+    result = scripted([_call("record_plan", steps=["x"]),
+                       [_call("erp_sql__get_project", project_id="PRJ-1000"), _call("erp_sql__get_bom", project_id="PRJ-1000")],
+                       _call("done_gathering")], answers=[_answer()])
+    assert result.tool_calls == 2 and result.outcome == "answered"
+    user = scripted.answer_prompts[0][1]["content"]
+    assert "[call_1] erp_sql.get_project" in user and "[call_2] erp_sql.get_bom" in user
+
+
+def test_finishing_before_a_plan_is_refused(scripted):
+    result = scripted([_call("done_gathering"), _call("abstain", reason="x")])
+    assert "Record a plan" in scripted.tool_results[0] and result.outcome == "abstained"
+
+
+def test_a_calculation_input_no_result_contains_is_refused_and_nothing_is_calculated(scripted):
+    result = scripted([_call("record_plan", steps=["convert"]),
+                       _call("supply_calc__convert_units", qty=123456.0, from_uom="kg", to_uom="g"),
+                       _call("abstain", reason="x")])
+    assert "Rejected, nothing was calculated" in scripted.tool_results[1]
+    assert result.calcs == [] and result.tool_calls == 0
+
+
+def test_the_answer_step_sees_the_evidence_and_rulebook_but_not_the_gathering_conversation(scripted):
+    scripted([_call("record_plan", steps=["read stock for MAT-0200"]),
+              _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
+             answers=[_answer(disclosed=STALE_AND_OLD)])
+    assert "[call_1]" in scripted.tool_results[1] and "[new data-quality signal sig_1 (stale_record)]" in scripted.tool_results[1]
+    system, user = scripted.answer_prompts[0]  # exactly two messages: a fresh context
+    assert "Company rulebook" in system["content"] and "record_plan" not in system["content"]
+    assert "[call_1] erp_sql.get_stock" in user["content"] and "sig_1 [stale_record]" in user["content"]
+    assert "read stock for MAT-0200" not in user["content"]  # the agent's plan is not passed on
+
+
+def test_the_answer_is_refused_until_every_signal_is_disclosed_then_the_card_is_composed(scripted):
+    result = scripted([_call("record_plan", steps=["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
+                       _call("done_gathering")],
+                      answers=[_answer(), _answer(disclosed=STALE_AND_OLD)])
+    refusal = scripted.answer_prompts[1][-1]["content"]
+    assert "sig_1 [stale_record] is not disclosed" in refusal and "sig_2 [old_count] is not disclosed" in refusal
+    assert result.outcome == "answered" and result.violations == []
+    assert result.card.verdict == "YES" and result.card.confidence == "MEDIUM"
+    assert result.card.conflicts_and_caveats[0].endswith("-> used the system value")
+    assert result.plan == ["x"]
+
+
+def test_an_unreadable_answer_is_sent_back_and_a_valid_one_accepted(scripted):
+    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")],
+                      answers=["I think the answer is yes.", _answer()])
+    assert "was not valid" in scripted.answer_prompts[1][-1]["content"]
+    assert result.outcome == "answered" and result.violations == []
+
+
+def test_when_the_answer_step_never_produces_valid_json_the_run_fails_cleanly(scripted):
+    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=["no", "no", "no"])
+    assert result.outcome == "failed" and result.card.verdict == "CANNOT DETERMINE" and result.card.confidence == "LOW"
+
+
+def test_when_repairs_run_out_the_card_goes_out_low_with_the_problem_listed(scripted):
+    bad = _answer(confidence="HIGH", key_numbers=[{"label": "gap", "value": 42, "text": "42", "refs": []}])
+    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[bad, bad, bad])
+    assert result.outcome == "answered" and result.card.confidence == "LOW"
+    assert any("cites nothing" in v for v in result.violations)
+    assert any(c.startswith("Unresolved:") for c in result.card.conflicts_and_caveats)
+
+
+def test_wording_with_an_untraceable_figure_falls_back_to_the_template(scripted):
+    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[_answer(confidence="HIGH")],
+                      wording={"headline": "We have 777 units to spare.", "why": []})
+    assert result.card.headline.startswith("Verdict: YES")
+
+
+def test_plan_revisions_are_limited_and_ask_user_ends_the_run(scripted):
+    result = scripted([_call("record_plan", steps=["a"]), _call("update_plan", steps=["b"], reason="r"),
+                       _call("update_plan", steps=["c"], reason="r"), _call("update_plan", steps=["d"], reason="r"),
+                       _call("ask_user", question="Which project?", options=["Alpha", "Beta"])])
+    assert "No plan revisions left" in scripted.tool_results[3]
+    assert result.outcome == "clarify" and "Alpha, Beta" in result.question_for_user and result.plan == ["c"]
+    assert scripted.answer_prompts == []  # no answer step when the agent asks or abstains
+
+
+def test_the_trace_records_the_outcome_and_the_card_so_a_run_can_be_scored_later(scripted):
+    from mrc.eval.score import read_run
+    from mrc.tracing.metrics import load_events
+
+    scripted([_call("record_plan", steps=["x"]), _call("abstain", reason="no data")])
+    (trace,) = scripted.trace_dir.glob("*.jsonl")
+    run = read_run(load_events(trace))
+    assert run["outcome"] == "abstained" and run["card"]["verdict"] == "CANNOT DETERMINE"
+    assert run["scenario"] is None and run["as_of"] == AS_OF
+
+
+def test_an_answered_run_is_scored_from_its_answer_stage(scripted):
+    from mrc.eval.score import read_run
+    from mrc.tracing.metrics import load_events
+
+    scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[_answer(assumptions=["a"])])
+    (trace,) = scripted.trace_dir.glob("*.jsonl")
+    run = read_run(load_events(trace))  # the agent stage ended "gathered"; the answer stage holds the outcome
+    assert run["outcome"] == "answered" and run["card"]["verdict"] == "YES"
+    assert run["submission"]["assumptions"] == ["a"]
+
+
+def test_the_answer_step_is_shown_each_calculations_inputs_so_it_can_check_what_was_counted():
+    from types import SimpleNamespace
+
+    from mrc.agent.answerer import evidence_text
+    from mrc.agent.guardrails import SignalBook
+    from mrc.agent.models import CalcResult
+
+    calc = CalcResult(id="calc_1", tool="availability_waterfall", args={"inbound": [{"po_line_id": "L1", "qty": 224.9}]},
+                      result={"available": 1588.6}, warnings=["w"])
+    state = SimpleNamespace(book=SignalBook(), calcs=[calc], data=[("call_1", "erp_sql.get_bom", {"project_id": "P"}, '{"rows": []}')])
+    text = evidence_text(state)
+    assert '[calc_1] supply_calc.availability_waterfall\ninputs: {"inbound":[{"po_line_id":"L1","qty":224.9}]}' in text
+    assert 'result: {"available": 1588.6}' in text and "warnings: w" in text
+    assert "No data-quality signals were detected." in text and "[call_1] erp_sql.get_bom" in text

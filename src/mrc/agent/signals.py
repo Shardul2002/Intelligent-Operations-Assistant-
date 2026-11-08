@@ -59,7 +59,7 @@ def detect(evidence: list[EvidenceItem], as_of: str, cfg: AgentConfig) -> list[S
         if max(values) - min(values) > tol:
             entity = comparable[0].entity
             signals.append(Signal(
-                kind="source_disagreement", entity=entity, evidence_ids=[e.id for e in comparable],
+                kind="source_disagreement", key=f"{attribute} {_who(entity)}", entity=entity, evidence_ids=[e.id for e in comparable],
                 values=[{"source": e.source_system, "value": e.value, "unit": e.unit, "evidence_id": e.id} for e in comparable],
                 summary=f"{attribute} {_who(entity)}: " + " vs ".join(f"{e.source_system} {e.value:g}" for e in comparable)))
 
@@ -73,7 +73,7 @@ def detect(evidence: list[EvidenceItem], as_of: str, cfg: AgentConfig) -> list[S
         if len(by_line) > 1:
             items = [by_line[k] for k in sorted(by_line)]
             signals.append(Signal(
-                kind="possible_duplicate", entity={"material_id": material, "po_id": po_id},
+                kind="possible_duplicate", key=f"{po_id} {material} {promised}", entity={"material_id": material, "po_id": po_id},
                 evidence_ids=[e.id for e in items],
                 values=[{"po_line_id": e.entity["po_line_id"], "qty_ordered": e.value, "qty_received": e.detail.get("qty_received"),
                          "promised_date": promised, "evidence_id": e.id} for e in items],
@@ -101,19 +101,19 @@ def detect(evidence: list[EvidenceItem], as_of: str, cfg: AgentConfig) -> list[S
         ordered = sorted(rows.values(), key=lambda r: -r[0])
         named = "; ".join(f"{_who(e.entity)} ({e.attribute} updated {e.as_of}, {d} days)" for d, e in ordered[:SHOWN_IN_SUMMARY])
         signals.append(Signal(
-            kind="stale_record", evidence_ids=[e.id for _, e in ordered],
+            kind="stale_record", key=source, evidence_ids=[e.id for _, e in ordered],
             values=[{"entity": e.entity, "attribute": e.attribute, "as_of": e.as_of, "days_old": d} for d, e in ordered],
             summary=f"{len(ordered)} {source} record(s) not updated within {cfg.stale_record_after_days} days of {as_of}. Oldest: {named}."))
     for source, rows in sorted(old.items()):
         ordered = sorted(rows.values(), key=lambda r: -r[0])
         named = "; ".join(f"{_who(e.entity)} counted {c} ({d} days)" for d, c, e in ordered[:SHOWN_IN_SUMMARY])
         signals.append(Signal(
-            kind="old_count", evidence_ids=[e.id for _, _, e in ordered],
+            kind="old_count", key=source, evidence_ids=[e.id for _, _, e in ordered],
             values=[{"entity": e.entity, "last_counted": c, "days_old": d} for d, c, e in ordered],
             summary=f"{len(ordered)} {source} stock row(s) last counted more than {cfg.stale_count_after_days} days before {as_of}. Oldest: {named}."))
     for source, by_store in sorted(unitless.items()):
         stores = sorted(by_store)
         signals.append(Signal(
-            kind="unit_missing", evidence_ids=[e.id for e in by_store.values()], values=[{"store_id": s} for s in stores],
+            kind="unit_missing", key=source, evidence_ids=[e.id for e in by_store.values()], values=[{"store_id": s} for s in stores],
             summary=f"{source} quantities for {', '.join(stores)} state no unit."))
     return signals

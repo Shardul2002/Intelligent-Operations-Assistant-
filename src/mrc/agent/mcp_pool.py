@@ -62,6 +62,17 @@ class McpPool:
         return [{"type": "function", "function": {"name": t.name, "description": t.description or "",
                                                    "parameters": t.inputSchema}} for t in self._tools[server]]
 
+    def agent_tools(self) -> list[dict[str, Any]]:
+        """Every server's tools in one OpenAI-format list, named '<server>__<tool>' so servers cannot collide."""
+        return [{"type": "function", "function": {"name": f"{s}__{t.name}", "description": t.description or "",
+                                                   "parameters": t.inputSchema}}
+                for s, tools in self._tools.items() for t in tools]
+
+    def resolve(self, qualified: str) -> tuple[str, str] | None:
+        """'<server>__<tool>' -> (server, tool), or None if no such tool exists."""
+        server, _, tool = qualified.partition("__")
+        return (server, tool) if server in self._tools and tool in self.tool_names(server) else None
+
     async def call(self, tracer: Tracer, server: str, tool: str, args: dict[str, Any]) -> tuple[str, str]:
         """Call a tool, trace it, return (result text, trace span). Raises BudgetExceeded past the budget."""
         if self.calls >= self.max_tool_calls:
