@@ -148,6 +148,62 @@ def test_waterfall_reservations_other_vs_own_vs_released():
     assert calc.availability_waterfall(stock, "kg", res_rows)["result"]["usable_now"] == 55.0  # own not special-cased
 
 
+def test_waterfall_refuses_a_reservation_without_project_id_when_for_project_is_set():
+    stock = [{"qty_on_hand": 100, "qty_quality_hold": 0, "uom": "kg"}]
+    no_owner = [{"qty_reserved": 20, "uom": "kg", "status": "ACTIVE"}]
+    _raises("invalid_input", calc.availability_waterfall, stock, "kg", no_owner, for_project="PRJ-1")
+    assert calc.availability_waterfall(stock, "kg", no_owner)["result"]["usable_now"] == 80.0  # no for_project: nothing to confuse
+    released = [{"qty_reserved": 20, "uom": "kg", "status": "RELEASED"}]  # a released row is not counted, so its owner is moot
+    assert calc.availability_waterfall(stock, "kg", released, for_project="PRJ-1")["result"]["usable_now"] == 100.0
+
+
+def test_bulk_waterfall_equals_one_call_per_material_and_keeps_order():
+    a = {"material_id": "A", "target_uom": "kg", "stock": QF2_STOCK_SQL}
+    b = {"material_id": "B", "target_uom": "pcs", "stock": [{"qty_on_hand": 10, "qty_quality_hold": 2, "uom": "dozen"}],
+         "inbound": [{"qty_ordered": 50, "qty_received": 20, "uom": "pcs", "promised_date": "2026-11-01"}]}
+    out = calc.availability_waterfall_bulk([a, b], needed_by="2026-11-30")
+    mats = out["result"]["materials"]
+    assert [m["material_id"] for m in mats] == ["A", "B"] and out["location"] == "availability_waterfall"
+    for item, m in zip([a, b], mats):
+        single = calc.availability_waterfall(item["stock"], item["target_uom"], item.get("reservations"),
+                                             item.get("inbound"), "2026-11-30")["result"]
+        assert {k: v for k, v in m.items() if k != "material_id"} == single
+    assert mats[1]["usable_now"] == 96.0 and mats[1]["available_by_needed_by"] == 126.0  # 10 - 2 dozen = 96 pcs, + 30 remaining
+
+
+def test_bulk_waterfall_applies_for_project_to_every_item_and_names_a_bad_item():
+    stock = [{"qty_on_hand": 100, "qty_quality_hold": 0, "uom": "kg"}]
+    own = {"qty_reserved": 20, "uom": "kg", "project_id": "PRJ-1"}
+    other = {"qty_reserved": 20, "uom": "kg", "project_id": "PRJ-2"}
+    items = [{"material_id": "A", "target_uom": "kg", "stock": stock, "reservations": [own]},
+             {"material_id": "B", "target_uom": "kg", "stock": stock, "reservations": [other]}]
+    mats = calc.availability_waterfall_bulk(items, for_project="PRJ-1")["result"]["materials"]
+    assert [m["usable_now"] for m in mats] == [100.0, 80.0]  # own stays available, another project's is deducted
+    items[1]["reservations"] = [{"qty_reserved": 20, "uom": "kg"}]
+    with pytest.raises(calc.CalcError) as exc:
+        calc.availability_waterfall_bulk(items, for_project="PRJ-1")
+    assert exc.value.code == "invalid_input" and "items[1] (B)" in exc.value.message and "project_id" in exc.value.message
+
+
+def test_bulk_waterfall_refuses_malformed_items_and_keeps_the_error_code():
+    ok = {"material_id": "A", "target_uom": "kg", "stock": []}
+    _raises("invalid_input", calc.availability_waterfall_bulk, [])
+    _raises("invalid_input", calc.availability_waterfall_bulk, [{"target_uom": "kg", "stock": []}])
+    _raises("invalid_input", calc.availability_waterfall_bulk, [ok, ok])  # same material twice
+    _raises("invalid_input", calc.availability_waterfall_bulk, [{"material_id": "A", "stock": []}])  # no target_uom
+    _raises("invalid_input", calc.availability_waterfall_bulk, [{"material_id": "A", "target_uom": "kg"}])  # no stock list
+    with pytest.raises(calc.CalcError) as exc:
+        calc.availability_waterfall_bulk([ok, {"material_id": "B", "target_uom": "kg", "stock": [{"qty_on_hand": 1, "uom": "m"}]}])
+    assert exc.value.code == "incompatible_units" and "items[1] (B)" in exc.value.message
+
+
+def test_bulk_waterfall_warnings_name_their_material():
+    items = [{"material_id": "A", "target_uom": "kg", "stock": [{"qty_on_hand": 5, "qty_quality_hold": 9, "uom": "kg"}]},
+             {"material_id": "B", "target_uom": "kg", "stock": [{"qty_on_hand": 5, "qty_quality_hold": 0, "uom": "kg"}]}]
+    warnings = calc.availability_waterfall_bulk(items)["warnings"]
+    assert len(warnings) == 2 and all(w.startswith("A: ") for w in warnings)  # hold > on-hand, and usable < 0; B has none
+
+
 def test_waterfall_negative_availability_is_reported_not_clamped():
     stock = [{"qty_on_hand": 10, "qty_quality_hold": 0, "uom": "kg"}]
     res = calc.availability_waterfall(stock, "kg", [{"qty_reserved": 25, "uom": "kg", "project_id": "X"}])
@@ -331,7 +387,8 @@ async def _session_calls():
             await s.initialize()
             tools = {t.name for t in (await s.list_tools()).tools}
             good = await s.call_tool("convert_units", {"qty": 2, "from_uom": "MT", "to_uom": "kg"})
-            bad = await s.call_tool("availability_waterfall", {"stock": [{"qty_on_hand": 1}], "target_uom": "kg"})
+            bad = await s.call_tool("availability_waterfall", {"items": [
+                {"material_id": "M", "target_uom": "kg", "stock": [{"qty_on_hand": 1}]}]})
             unit = await s.call_tool("convert_units", {"qty": 1, "from_uom": "kg", "to_uom": "m"})
             return tools, json.loads(good.content[0].text), json.loads(bad.content[0].text), json.loads(unit.content[0].text)
 

@@ -2,16 +2,17 @@
 
 import asyncio
 import json
-import sys
 
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession
 from mcp.client.stdio import stdio_client
+
+from mrc.mcp_servers.registry import SERVERS
 
 EXPECTED_TOOLS = {"list_workbooks", "profile_sheet", "read_table"}
 
 
 async def _session_calls():
-    params = StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.excel_files.server"])
+    params = SERVERS["excel_files"]
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()

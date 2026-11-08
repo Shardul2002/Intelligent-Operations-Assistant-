@@ -61,20 +61,19 @@ def explode_requirements(bom_lines: list[dict[str, Any]], due_on_or_before: str 
 
 @mcp.tool()
 def availability_waterfall(
-    stock: list[dict[str, Any]],
-    target_uom: str,
-    reservations: list[dict[str, Any]] | None = None,
-    inbound: list[dict[str, Any]] | None = None,
+    items: list[dict[str, Any]],
     needed_by: str | None = None,
     for_project: str | None = None,
 ) -> dict[str, Any]:
-    """Availability of ONE material: on hand - quality hold - reserved for other projects = usable
-    now, plus inbound open PO remainder promised by needed_by. stock rows: qty_on_hand,
-    qty_quality_hold, uom. reservations: qty_reserved, uom, project_id, status. inbound: qty_ordered,
-    qty_received, uom, promised_date, at_risk (set true where supplier evidence says it will slip).
-    Set for_project so that project's own reservations are not deducted. De-duplicate and
-    reconcile conflicting rows BEFORE calling; this tool trusts what it is given."""
-    return _guard(lambda: calc.availability_waterfall(stock, target_uom, reservations, inbound, needed_by, for_project))
+    """Availability of one or MANY materials in a single call: on hand - quality hold - reserved for other
+    projects = usable now, plus inbound open PO remainder promised by needed_by. items: one per material,
+    {material_id, target_uom, stock: [{qty_on_hand, qty_quality_hold, uom}], reservations: [{qty_reserved,
+    uom, project_id, status}], inbound: [{qty_ordered, qty_received, uom, promised_date, at_risk}]}; at_risk
+    is true where supplier evidence says a line will slip. needed_by and for_project apply to every item.
+    Set for_project so that project's own reservations are not deducted; each reservation row must then
+    carry its project_id or the call is refused. Returns one result per material. De-duplicate and reconcile
+    conflicting rows BEFORE calling; this tool trusts what it is given, and one invalid item refuses the call."""
+    return _guard(lambda: calc.availability_waterfall_bulk(items, needed_by, for_project))
 
 
 @mcp.tool()

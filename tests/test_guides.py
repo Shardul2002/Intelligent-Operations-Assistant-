@@ -3,12 +3,13 @@ Guides are context, not instructions or plans, so they stay short and never name
 
 import asyncio
 import re
-import sys
 from pathlib import Path
 
 import pytest
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession
 from mcp.client.stdio import stdio_client
+
+from mrc.mcp_servers.registry import SERVERS as REGISTRY
 
 SERVERS = ("erp_sql", "excel_files", "doc_store", "supply_calc")
 MAX_WORDS = 200
@@ -18,7 +19,7 @@ ORDER_WORDS = re.compile(r"(first|then call|next call|step \d)", re.I)  # a pl
 
 
 async def _served(name):
-    params = StdioServerParameters(command=sys.executable, args=["-m", f"mrc.mcp_servers.{name}.server"])
+    params = REGISTRY[name]
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
             await s.initialize()

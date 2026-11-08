@@ -180,7 +180,8 @@ def availability_waterfall(
     """on-hand - quality hold - reserved for OTHER projects = usable now; + inbound by date.
 
     stock:        {qty_on_hand, qty_quality_hold, uom, store_id?}
-    reservations: {qty_reserved, uom, project_id, status?}   only ACTIVE (or no status) count
+    reservations: {qty_reserved, uom, project_id, status?}   only ACTIVE (or no status) count; project_id is required
+                  when for_project is set
     inbound:      {qty_ordered, qty_received?, uom, promised_date, po_line_id?, at_risk?}
     Callers must de-duplicate rows first (duplicate PO lines, CH11, are a Reconciler job).
     """
@@ -209,6 +210,10 @@ def availability_waterfall(
         if status is not None and str(status).upper() != "ACTIVE":
             excluded_res.append({"reservation_id": r.get("reservation_id"), "status": status})
             continue
+        if for_project is not None and not r.get("project_id"):
+            # without it the row cannot be told from another project's, and would be deducted silently
+            raise CalcError("invalid_input", f"reservations[{i}] has no project_id, so it cannot be told apart from another "
+                                             f"project's reservation while for_project is set; pass the row as the source returned it")
         qty = _convert(_number(r.get("qty_reserved"), f"reservations[{i}].qty_reserved"), r["uom"], target_uom)
         if for_project is not None and r.get("project_id") == for_project:
             reserved_own += qty
@@ -268,6 +273,41 @@ def availability_waterfall(
         "reservations_excluded": excluded_res,
     }
     return _ok("availability_waterfall", result, assumptions, warnings)
+
+
+def availability_waterfall_bulk(
+    items: list[dict[str, Any]], needed_by: str | None = None, for_project: str | None = None,
+) -> dict[str, Any]:
+    """availability_waterfall for many materials in one call, so a BOM costs one call, not one per line.
+
+    items: one per material, {material_id, target_uom, stock, reservations?, inbound?} (rows as in availability_waterfall).
+    needed_by and for_project apply to every item. Each material is calculated exactly as a single call would be; one
+    invalid item refuses the whole call (named by its position and material_id) rather than returning a partial answer.
+    """
+    if not isinstance(items, list) or not items:
+        raise CalcError("invalid_input", "items must be a non-empty list, one entry per material")
+    materials: list[dict[str, Any]] = []
+    assumptions: list[str] = []
+    warnings: list[str] = []
+    seen: set[str] = set()
+    for i, item in enumerate(items):
+        mid = item.get("material_id") if isinstance(item, dict) else None
+        if not isinstance(mid, str) or not mid:
+            raise CalcError("invalid_input", f"items[{i}] needs a material_id")
+        if mid in seen:
+            raise CalcError("invalid_input", f"items[{i}]: material_id {mid} appears twice; combine its rows into one item")
+        seen.add(mid)
+        if not item.get("target_uom") or not isinstance(item.get("stock"), list):
+            raise CalcError("invalid_input", f"items[{i}] ({mid}) needs target_uom and a stock list (it may be empty)")
+        try:
+            one = availability_waterfall(item["stock"], item["target_uom"], item.get("reservations"), item.get("inbound"),
+                                         needed_by, for_project)
+        except CalcError as exc:
+            raise CalcError(exc.code, f"items[{i}] ({mid}): {exc.message}") from exc
+        materials.append({"material_id": mid, **one["result"]})
+        assumptions += [a for a in one["assumptions"] if a not in assumptions]
+        warnings += [f"{mid}: {w}" for w in one["warnings"]]
+    return _ok("availability_waterfall", {"materials": materials}, assumptions, warnings)
 
 
 # ---- contract penalty (QF1 exposure; CH8) --------------------------------------
