@@ -41,7 +41,8 @@ calculation were fine. D22 says how to tell whether the split helped.
    `supply_calc` call and every key number in the answer must trace to a result that contains it.
 2. **Arithmetic only through `supply_calc`** (FR-C1): a derived number with no calculation result behind it is rejected.
 3. **Disclosure.** `signals.py` detects, without deciding: sources disagreeing about a fact, possible duplicate PO lines,
-   stale records, old counts, missing units. The answer must disclose each one. How to settle it is the agent's
+   stale records, old counts, missing units, and an active reservation retrieved but left out of every availability
+   calculation (D25). The answer must disclose each one. How to settle it is the agent's
    call under the rulebook.
 4. **Budgets.** Tool calls and plan revisions (`configs/agent.yaml`); a plan must be recorded before acting.
 

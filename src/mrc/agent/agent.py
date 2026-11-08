@@ -122,7 +122,8 @@ async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str,
         run.evidence += map_result(run.factory, server, tool, args, payload, span)
         run.data.append((ref, f"{server}.{tool}", args, payload))
     run.seen.add(ref, payload)
-    notes = _note(run.book.update(signals.detect(run.evidence, run.as_of, cfg)))
+    found = signals.detect(run.evidence, run.as_of, cfg) + signals.detect_unused_reservations(run.evidence, run.calcs, cfg)
+    notes = _note(run.book.update(found))
     return f"[{ref}]\n{payload}" + (f"\n{notes}" if notes else "")
 
 

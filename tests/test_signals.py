@@ -3,8 +3,8 @@
 from _evidence import AS_OF, dispatch_calls, evidence_from, penalty_calls, runway_calls
 
 from mrc.agent.config import load_config
-from mrc.agent.models import EvidenceItem
-from mrc.agent.signals import detect
+from mrc.agent.models import CalcResult, EvidenceItem
+from mrc.agent.signals import detect, detect_unused_reservations
 
 CFG = load_config()
 
@@ -68,3 +68,49 @@ def test_a_difference_within_tolerance_or_across_units_is_not_a_disagreement():
 def test_one_source_alone_never_disagrees_with_itself():
     twice = [_ev(1, value=10.0), _ev(2, value=99.0)]  # same source reporting the same fact twice
     assert [s for s in detect(twice, AS_OF, CFG) if s.kind == "source_disagreement"] == []
+
+
+def _reservation(i, rid="RSV-1", project="PRJ-2", qty=70.3, status="ACTIVE", material="M"):
+    return _ev(i, attribute="reserved_qty", entity={"material_id": material, "project_id": project, "store_id": "S"},
+               value=qty, unit="pcs", detail={"status": status, "reservation_id": rid})
+
+
+def _waterfall(*items, for_project=None):
+    args = {"items": list(items), **({"for_project": for_project} if for_project else {})}
+    return CalcResult(id="calc_1", tool="availability_waterfall", args=args, result={})
+
+
+def _item(material="M", reservations=()):
+    return {"material_id": material, "target_uom": "pcs", "stock": [], "reservations": list(reservations)}
+
+
+def test_a_retrieved_reservation_that_no_calculation_received_is_flagged_not_decided():
+    (sig,) = detect_unused_reservations([_reservation(1)], [_waterfall(_item(), for_project="PRJ-1")], CFG)
+    assert sig.kind == "reservation_not_used" and sig.entity == {"material_id": "M"}
+    assert sig.summary == "M: active reservation(s) retrieved but in no availability calculation: RSV-1 (70.3 pcs, PRJ-2)"
+    assert sig.values == [{"reservation_id": "RSV-1", "project_id": "PRJ-2", "qty": 70.3, "unit": "pcs"}]
+
+
+def test_a_reservation_that_was_passed_is_not_flagged_matched_by_id_or_by_quantity():
+    by_id = _item(reservations=[{"reservation_id": "RSV-1", "qty_reserved": 1, "uom": "pcs"}])
+    by_qty = _item(reservations=[{"qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-2"}])
+    for passed in (by_id, by_qty):
+        assert detect_unused_reservations([_reservation(1)], [_waterfall(passed, for_project="PRJ-1")], CFG) == []
+    wrong_owner = _item(reservations=[{"qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-9"}])
+    assert len(detect_unused_reservations([_reservation(1)], [_waterfall(wrong_owner, for_project="PRJ-1")], CFG)) == 1
+
+
+def test_a_later_calculation_that_includes_the_reservation_clears_the_flag():
+    first, second = _waterfall(_item()), _waterfall(_item(reservations=[{"reservation_id": "RSV-1"}]))
+    assert len(detect_unused_reservations([_reservation(1)], [first], CFG)) == 1
+    assert detect_unused_reservations([_reservation(1)], [first, second], CFG) == []
+
+
+def test_reservations_that_do_not_change_availability_or_have_no_calculation_are_not_flagged():
+    calc = _waterfall(_item(), for_project="PRJ-2")
+    assert detect_unused_reservations([_reservation(1, project="PRJ-2")], [calc], CFG) == []  # the holder keeps its own
+    assert detect_unused_reservations([_reservation(1, status="RELEASED")], [_waterfall(_item())], CFG) == []
+    assert detect_unused_reservations([_reservation(1, material="OTHER")], [_waterfall(_item())], CFG) == []  # not calculated
+    assert detect_unused_reservations([_reservation(1)], [], CFG) == []
+    other_tool = CalcResult(id="calc_1", tool="convert_units", args={"items": [_item()]}, result={})
+    assert detect_unused_reservations([_reservation(1)], [other_tool], CFG) == []

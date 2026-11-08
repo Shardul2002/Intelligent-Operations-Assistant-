@@ -13,6 +13,8 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - numbers     every non-zero number and ISO date in `expected.numbers` appears on the card within tolerance; usable-now
               plus inbound may be shown as one available total (usable_now + inbound_by_date)
 - wrong_values  none of the card's `superseded_wrong_answer` values appears (a stale-source answer)
+- calculations  the same expected figures appear in the calculator's own results (for a material-named entry, in that
+                material's results), whatever the card chose to show
 - evidence    recall of `required_evidence` among what the run actually retrieved
 - disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
 - brevity     headline, reasons and key numbers fit the above-the-fold word budget
@@ -34,7 +36,8 @@ from typing import Any
 import yaml
 
 from mrc.agent.config import load_config
-from mrc.agent.signals import detect
+from mrc.agent.models import CalcResult
+from mrc.agent.signals import detect, detect_unused_reservations
 from mrc.agent.verifier import _numbers_in
 from mrc.eval.evidence_keys import Retrieved
 from mrc.tracing.metrics import compute, load_events
@@ -145,6 +148,60 @@ def _numbers_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str,
     return checks
 
 
+def _calc_results(calls: list[tuple[str, str, dict[str, Any], str]]) -> list[CalcResult]:
+    """The successful supply_calc calls of a run, as the agent recorded them."""
+    out = []
+    for server, tool, args, payload in calls:
+        if server != "supply_calc":
+            continue
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and "result" in data and "error" not in data:
+            out.append(CalcResult(id=f"calc_{len(out) + 1}", tool=tool, args=args, result=data["result"]))
+    return out
+
+
+def _scoped_numbers(value: Any, material: str | None):
+    """Numbers in a calculation result. With a material, those inside entries for another material_id are skipped."""
+    if isinstance(value, dict):
+        owner = value.get("material_id")
+        if material and owner and owner != material:
+            return
+        for v in value.values():
+            yield from _scoped_numbers(v, material)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _scoped_numbers(v, material)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        yield float(value)
+
+
+def _calc_check(spec: dict[str, Any], calcs: list[CalcResult]) -> dict[str, Any]:
+    """Did the calculator itself produce the expected figures? Separate from the card: a wrong figure the card happens
+    not to show is still a wrong calculation. Dates are not checked here."""
+    expected: list[tuple[str, float, float, str | None]] = []
+    for block in (spec.get("expected") or {}).get("numbers") or []:
+        if "superseded_wrong_answer" in block:
+            continue
+        tol = max(float(block.get("tolerance") or 0.0), MIN_TOLERANCE)
+        expected += [(k, v, tol, block.get("material")) for k, v in _scalars(block) if isinstance(v, float)]
+    if not expected:
+        return _check("calculations", "none checkable", "-", "na")
+    results = [c.result for c in calcs]
+    missing, hits = [], 0
+    for key, value, tol, material in expected:
+        pool = {n for r in results for n in _scoped_numbers(r, material)}
+        if any(abs(value - n) <= tol for n in pool):
+            hits += 1
+        else:
+            missing.append(f"{key}={value:g}" + (f" ({material})" if material else ""))
+    result = "pass" if not missing else "partial" if hits else "fail"
+    return _check("calculations", f"{len(expected)} figures", f"{hits} found", result,
+                  ("missing from calculations: " + ", ".join(missing)) if missing else "")
+
+
 def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
     exp = spec.get("expected") or {}
     card, outcome = run["card"], run["outcome"]
@@ -171,6 +228,8 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
         checks.append(_check("confidence", exp["confidence"], got, result, note))
 
     checks += _numbers_check(spec, card) if answered else [_check("numbers", "-", "no card", "fail")]
+    calcs = _calc_results(run["calls"])
+    checks.append(_calc_check(spec, calcs))
 
     retrieved = Retrieved(run["calls"])
     required = spec.get("required_evidence") or []
@@ -181,7 +240,9 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
         checks.append(_check("evidence", f"{len(required)} items", f"recall {recall:.0%}", result,
                              ("missing: " + ", ".join(missing)) if missing else ""))
 
-    detected = detect(retrieved.evidence, run["as_of"], load_config()) if run["as_of"] else []
+    cfg = load_config()
+    detected = (detect(retrieved.evidence, run["as_of"], cfg) + detect_unused_reservations(retrieved.evidence, calcs, cfg)
+                if run["as_of"] else [])
     disclosed = len((run["submission"] or {}).get("disclosed") or [])
     ok = answered and not run["violations"] and disclosed >= len(detected)
     checks.append(_check("disclosure", f"{len(detected)} signals disclosed", f"{disclosed} disclosed", "pass" if ok else "fail",

@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from _evidence import AS_OF, dispatch_calls, runway_calls
 
+from mrc.mcp_servers.erp_sql import queries as eq
+
 from mrc.eval.score import render_table, score_file
 from mrc.tracing.tracer import Tracer
 
@@ -21,6 +23,14 @@ CARD = {
     "required_evidence": ["erp.bom_lines:PRJ-1000", "erp.stock:MAT-0200", "erp.reservations:RSV-1002  # comment",
                           "erp.po_lines:PO-4000-1-DUP", "erp.projects:PRJ-1000"],
 }
+
+
+# what the calculator returned for MAT-0200: required (explode_requirements) and usable now (availability_waterfall)
+CALC_CALLS = [
+    ("supply_calc", "explode_requirements", {}, {"source_id": "supply_calc", "result": [{"material_id": "MAT-0200", "total_required": 486.1}]}),
+    ("supply_calc", "availability_waterfall", {}, {"source_id": "supply_calc",
+                                                     "result": {"materials": [{"material_id": "MAT-0200", "usable_now": 1363.7}]}}),
+]
 
 
 def _card(**kw):
@@ -35,7 +45,7 @@ def _score(tmp_path, *, card=_card(), outcome="answered", calls=None, violations
     spec_path = tmp_path / "card.yaml"
     spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
     with Tracer(tmp_path, question="q", system="b4", scenario="unit", as_of=AS_OF) as t:
-        for server, tool, args, envelope in calls if calls is not None else dispatch_calls():
+        for server, tool, args, envelope in calls if calls is not None else dispatch_calls() + CALC_CALLS:
             t.tool_call(server=server, tool=tool, args=args, result=json.dumps(envelope), latency_s=0.0)
         with t.stage("agent") as stage:
             stage.done("done", detail={"outcome": outcome, "card": card if outcome == "answered" else None,
@@ -52,7 +62,7 @@ def test_a_matching_card_passes_every_check(tmp_path):
     checks = _by_id(result)
     assert {c["result"] for c in result["checks"]} == {"pass"}, result["checks"]
     assert checks["numbers"]["observed"] == "2 found"  # the zero-valued gap is not checked
-    assert result["score"] == 1.0 and result["metrics"]["tool_calls"] == len(dispatch_calls())
+    assert result["score"] == 1.0 and result["metrics"]["tool_calls"] == len(dispatch_calls()) + len(CALC_CALLS)
 
 
 def test_wrong_verdict_and_overconfidence_fail_but_underconfidence_is_partial(tmp_path):
@@ -80,6 +90,43 @@ def test_an_available_total_covers_usable_now_plus_inbound_but_only_if_it_is_the
     wrong = _card(key_numbers=[required, {"label": "available", "value": 1534.2, "text": "1,534.2 kg", "refs": ["calc_1"]}])
     numbers = _by_id(_score(tmp_path, card=wrong, spec=spec)[0])["numbers"]
     assert numbers["result"] == "partial" and "usable_now=1363.7" in numbers["note"] and "inbound_by_date=224.9" in numbers["note"]
+
+
+def _waterfall(*materials):
+    return ("supply_calc", "availability_waterfall", {}, {"source_id": "supply_calc", "result": {"materials": list(materials)}})
+
+
+def test_the_calculations_check_looks_in_the_calculators_results_for_that_material(tmp_path):
+    spec = {**CARD, "expected": {"verdict": "YES", "numbers": [
+        {"material": "A", "required": 486.1, "usable_now": 1363.7, "inbound_by_date": 224.9, "tolerance": 1.0}]}}
+    explode = ("supply_calc", "explode_requirements", {}, {"result": [{"material_id": "A", "total_required": 486.1}]})
+    right = [explode, _waterfall({"material_id": "A", "usable_now": 1363.7, "inbound_by_needed_by": 224.9})]
+    assert _by_id(_score(tmp_path, calls=right, spec=spec)[0])["calculations"]["result"] == "pass"
+    # the right figure, but under another material, does not count for A
+    wrong_owner = [explode, _waterfall({"material_id": "A", "usable_now": 1309.3, "inbound_by_needed_by": 224.9},
+                                       {"material_id": "B", "usable_now": 1363.7})]
+    calc = _by_id(_score(tmp_path, calls=wrong_owner, spec=spec)[0])["calculations"]
+    assert calc["result"] == "partial" and "usable_now=1363.7 (A)" in calc["note"]
+    none = _by_id(_score(tmp_path, calls=[], spec=spec)[0])["calculations"]
+    assert none["result"] == "fail"
+
+
+def test_a_wrong_figure_the_card_does_not_show_is_still_caught_in_the_calculations(tmp_path):
+    spec = {**CARD, "expected": {"verdict": "YES", "numbers": [{"material": "A", "usable_now": 342.9, "tolerance": 1.0}]}}
+    calls = [_waterfall({"material_id": "A", "usable_now": 413.2})]  # an omitted reservation overstated it
+    checks = _by_id(_score(tmp_path, calls=calls, spec=spec)[0])
+    assert checks["calculations"]["result"] == "fail" and checks["numbers"]["result"] == "fail"
+
+
+def test_a_retrieved_reservation_left_out_of_every_calculation_counts_as_an_undisclosed_signal(tmp_path):
+    reservations = ("erp_sql", "get_reservations", {"material_ids": ["MAT-0202"]}, eq.get_reservations_bulk(["MAT-0202"]))
+    item = {"material_id": "MAT-0202", "target_uom": "pcs", "stock": [], "reservations": []}
+    calc = ("supply_calc", "availability_waterfall", {"items": [item]},
+            {"result": {"materials": [{"material_id": "MAT-0202", "usable_now": 413.2}]}})
+    result, _ = _score(tmp_path, calls=[reservations, calc], disclosed=0)
+    disclosure = _by_id(result)["disclosure"]
+    assert disclosure["expected"] == "1 signals disclosed" and disclosure["result"] == "fail"
+    assert _by_id(_score(tmp_path, calls=[reservations, calc], disclosed=1)[0])["disclosure"]["result"] == "pass"
 
 
 def test_evidence_recall_counts_only_what_was_retrieved_and_names_the_rest(tmp_path):

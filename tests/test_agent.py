@@ -95,6 +95,25 @@ def test_several_independent_calls_in_one_turn_are_all_run_and_each_tagged(scrip
     assert "[call_1] erp_sql.get_project" in user and "[call_2] erp_sql.get_bom" in user
 
 
+def test_a_reservation_left_out_of_a_calculation_is_shown_to_the_agent_and_clears_when_included(scripted):
+    from mrc.mcp_servers.erp_sql import queries as eq
+
+    rows = eq.get_stock_bulk(["MAT-0202"])["rows"]
+    stock = [{"qty_on_hand": r["qty_on_hand"], "qty_quality_hold": r["qty_quality_hold"], "uom": r["uom"]} for r in rows]
+    item = {"material_id": "MAT-0202", "target_uom": rows[0]["uom"], "stock": stock, "reservations": []}
+    held = {"reservation_id": "RSV-1002", "qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-1002", "status": "ACTIVE"}
+    result = scripted([_call("record_plan", steps=["x"]),
+                       _call("erp_sql__get_stock", material_ids=["MAT-0202"]),
+                       _call("erp_sql__get_reservations", material_ids=["MAT-0202"]),
+                       _call("supply_calc__availability_waterfall", items=[item]),
+                       _call("supply_calc__availability_waterfall", items=[{**item, "reservations": [held]}]),
+                       _call("abstain", reason="done")])
+    first_calc = scripted.tool_results[3]
+    assert "reservation_not_used" in first_calc and "RSV-1002" in first_calc  # shown with the calculation result
+    assert "reservation_not_used" not in scripted.tool_results[4]  # not repeated: it was already shown
+    assert "reservation_not_used" not in {s.kind for s in result.signals.values()}  # and it no longer applies
+
+
 def test_finishing_before_a_plan_is_refused(scripted):
     result = scripted([_call("done_gathering"), _call("abstain", reason="x")])
     assert "Record a plan" in scripted.tool_results[0] and result.outcome == "abstained"

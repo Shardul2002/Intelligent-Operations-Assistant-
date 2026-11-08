@@ -10,6 +10,8 @@ Signals:
 - stale_record:        a system record not updated within `stale_record_after_days` of as_of (one signal per source).
 - old_count:           a physical count older than `stale_count_after_days` (one signal per source).
 - unit_missing:        quantities that state no unit (one signal per source).
+- reservation_not_used: an active reservation was retrieved for a material, but no availability calculation for that
+                        material received it (detect_unused_reservations; needs the calculations, not just the evidence).
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from datetime import date
 from typing import Any
 
 from mrc.agent.config import AgentConfig
-from mrc.agent.models import EvidenceItem, Signal
+from mrc.agent.models import CalcResult, EvidenceItem, Signal
 
 SYSTEM_RECORD_ATTRIBUTES = ("on_hand_qty", "quality_hold_qty", "reserved_qty", "open_po_qty")
 STOCK_ATTRIBUTES = ("on_hand_qty", "quality_hold_qty")
@@ -116,4 +118,47 @@ def detect(evidence: list[EvidenceItem], as_of: str, cfg: AgentConfig) -> list[S
         signals.append(Signal(
             kind="unit_missing", key=source, evidence_ids=[e.id for e in by_store.values()], values=[{"store_id": s} for s in stores],
             summary=f"{source} quantities for {', '.join(stores)} state no unit."))
+    return signals
+
+
+def _row_is(row: dict[str, Any], e: EvidenceItem, tol: float) -> bool:
+    """Whether a reservation row passed to a calculation is this retrieved reservation."""
+    if row.get("reservation_id") and e.detail.get("reservation_id"):
+        return row["reservation_id"] == e.detail["reservation_id"]
+    owner = row.get("project_id")
+    return (_is_number(row.get("qty_reserved")) and abs(row["qty_reserved"] - e.value) <= tol
+            and (not owner or owner == e.entity.get("project_id")))
+
+
+def detect_unused_reservations(evidence: list[EvidenceItem], calcs: list[CalcResult], cfg: AgentConfig) -> list[Signal]:
+    """Active reservations retrieved for a material that went into no availability calculation covering that material.
+    Detection only: leaving one out may be a decision, but it changes the availability figure, so it must be disclosed.
+    A reservation held by the project the calculation is run for is not deducted anyway, so it is not flagged."""
+    passed: dict[str, list[tuple[list[Any], str | None]]] = {}  # material -> (reservation rows, for_project) per calculation
+    for c in calcs:
+        if c.tool != "availability_waterfall":
+            continue
+        for item in c.args.get("items") or []:
+            if isinstance(item, dict) and item.get("material_id"):
+                passed.setdefault(item["material_id"], []).append((item.get("reservations") or [], c.args.get("for_project")))
+    left_out: dict[str, dict[str, EvidenceItem]] = {}
+    for e in evidence:
+        material = e.entity.get("material_id")
+        if e.attribute != "reserved_qty" or str(e.detail.get("status", "")).upper() != "ACTIVE" or material not in passed:
+            continue
+        runs = passed[material]
+        if all(project is not None and project == e.entity.get("project_id") for _, project in runs):
+            continue  # every calculation was for the holder itself, which keeps its own reservation
+        if any(_row_is(row, e, cfg.tolerance.quantity) for rows, _ in runs for row in rows if isinstance(row, dict)):
+            continue
+        left_out.setdefault(material, {}).setdefault(e.detail.get("reservation_id") or e.id, e)
+    signals = []
+    for material, rows in sorted(left_out.items()):
+        items = list(rows.values())
+        signals.append(Signal(
+            kind="reservation_not_used", key=material, entity={"material_id": material}, evidence_ids=[e.id for e in items],
+            values=[{"reservation_id": e.detail.get("reservation_id"), "project_id": e.entity.get("project_id"), "qty": e.value,
+                     "unit": e.unit} for e in items],
+            summary=f"{material}: active reservation(s) retrieved but in no availability calculation: "
+                    + ", ".join(f"{e.detail.get('reservation_id')} ({e.value:g} {e.unit}, {e.entity.get('project_id')})" for e in items)))
     return signals
