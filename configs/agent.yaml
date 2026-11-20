@@ -5,7 +5,7 @@ prompt_versions:        # recorded in every trace
   agent: a-v5           # plans its sources, gathers with only their tools; ends with done_gathering, ask_user or abstain (D22, D27)
   answer: an-v7         # the separate step that writes verdict, confidence and key numbers, or says what is missing (D27)
   composer: c-v1
-  rulebook: r-v4        # src/mrc/agent/rulebook.md; its first line must carry the same version
+  rulebook: r-v5        # src/mrc/agent/rulebook.md; its first line must carry the same version
 
 budget:
   max_tool_calls: 40    # whole query (FR-P5, NFR-2)

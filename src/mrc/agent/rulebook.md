@@ -1,6 +1,6 @@
-# Company rulebook (version r-v4)
+# Company rulebook (version r-v5)
 
-Policy for judging material readiness. Not a description of the data (see the data guides) and not a procedure.
+Policy for judging material readiness; not data description (see the data guides), not procedure.
 
 ## Definitions
 - **Usable now** = on-hand - quality hold - active reservations held for *other* projects. A project's own
@@ -26,7 +26,7 @@ A source that is unavailable is skipped: use the next in the order and name the 
 
 ## Checking sources
 Before relying on one source for a fact, check every other source that holds the same fact. A disagreement
-between sources is a finding to report, not an inconvenience.
+is a finding to report.
 
 ## When a source is stale
 A system record not updated within 7 days of the as-of date, or a physical count older than 30 days, is stale.
@@ -52,7 +52,8 @@ entry; state that assumption.
   one stale source. **LOW**: a disagreement left open, missing data, or an unavailable source.
 
 ## Asking and abstaining
-- If an ambiguity (e.g. two matching projects) would change the answer, ask one clarifying question with the options;
+- Before asking, check whether the question's scope settles it (e.g. only one candidate is used by those
+  projects). Ask one clarifying question with the options only if an ambiguity that would change the answer remains;
   otherwise proceed and state the assumption.
 - If the data needed is in no source, say what is missing. Do not guess.
 
