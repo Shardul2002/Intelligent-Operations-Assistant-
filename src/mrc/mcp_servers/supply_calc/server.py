@@ -67,8 +67,9 @@ def availability_waterfall(
 ) -> dict[str, Any]:
     """Availability of one or MANY materials in a single call: on hand - quality hold - reserved for other
     projects = usable now, plus inbound open PO remainder promised by needed_by. items: one per material,
-    {material_id, target_uom, stock: [{qty_on_hand, qty_quality_hold, uom}], reservations: [{qty_reserved,
-    uom, project_id, status}], inbound: [{qty_ordered, qty_received, uom, promised_date, at_risk}]}; at_risk
+    {material_id, target_uom, stock: [{qty_on_hand, qty_quality_hold, uom}], reservations: [{material_id,
+    qty_reserved, uom, project_id, status}], inbound: [{material_id, qty_ordered, qty_received, uom, promised_date,
+    at_risk}]}; reservation and inbound rows must carry their material_id, and a row of another material is refused; at_risk
     is true where supplier evidence says a line will slip. needed_by and for_project apply to every item.
     Set for_project so that project's own reservations are not deducted; each reservation row must then
     carry its project_id or the call is refused. Returns one result per material. De-duplicate and reconcile

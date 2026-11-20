@@ -122,7 +122,7 @@ def test_a_reservation_left_out_of_a_calculation_is_shown_to_the_agent_and_clear
     rows = eq.get_stock_bulk(["MAT-0202"])["rows"]
     stock = [{"qty_on_hand": r["qty_on_hand"], "qty_quality_hold": r["qty_quality_hold"], "uom": r["uom"]} for r in rows]
     item = {"material_id": "MAT-0202", "target_uom": rows[0]["uom"], "stock": stock, "reservations": []}
-    held = {"reservation_id": "RSV-1002", "qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-1002", "status": "ACTIVE"}
+    held = {"reservation_id": "RSV-1002", "material_id": "MAT-0202", "qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-1002", "status": "ACTIVE"}
     result = scripted([_plan(["x"]),
                        _call("erp_sql__get_stock", material_ids=["MAT-0202"]),
                        _call("erp_sql__get_reservations", material_ids=["MAT-0202"]),

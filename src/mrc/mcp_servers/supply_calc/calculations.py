@@ -275,6 +275,22 @@ def availability_waterfall(
     return _ok("availability_waterfall", result, assumptions, warnings)
 
 
+def _check_row_owners(i: int, mid: str, item: dict[str, Any]) -> None:
+    """Every reservation and inbound row must carry the material_id it was returned with, and it must be this item's.
+    Without it a row of a neighbouring material (another variant's purchase order) is added in silently. A stock row may
+    omit it (it can come from a sheet, which names the material elsewhere) but if it has one it must match."""
+    for kind, rows, required in (("stock", item.get("stock"), False), ("reservations", item.get("reservations"), True),
+                                 ("inbound", item.get("inbound"), True)):
+        for j, row in enumerate(rows or []):
+            owner = row.get("material_id") if isinstance(row, dict) else None
+            if owner is None and required:
+                raise CalcError("invalid_input", f"items[{i}] ({mid}): {kind}[{j}] has no material_id, so it cannot be checked "
+                                                 f"to belong to {mid}; pass the row as the source returned it")
+            if owner is not None and owner != mid:
+                raise CalcError("invalid_input", f"items[{i}] ({mid}): {kind}[{j}] belongs to {owner}, not {mid}; "
+                                                 f"leave other materials' rows out")
+
+
 def availability_waterfall_bulk(
     items: list[dict[str, Any]], needed_by: str | None = None, for_project: str | None = None,
 ) -> dict[str, Any]:
@@ -283,6 +299,8 @@ def availability_waterfall_bulk(
     items: one per material, {material_id, target_uom, stock, reservations?, inbound?} (rows as in availability_waterfall).
     needed_by and for_project apply to every item. Each material is calculated exactly as a single call would be; one
     invalid item refuses the whole call (named by its position and material_id) rather than returning a partial answer.
+    Reservation and inbound rows must carry their material_id and it must be the item's (D29): a row of another material
+    is refused, not counted.
     """
     if not isinstance(items, list) or not items:
         raise CalcError("invalid_input", "items must be a non-empty list, one entry per material")
@@ -299,6 +317,7 @@ def availability_waterfall_bulk(
         seen.add(mid)
         if not item.get("target_uom") or not isinstance(item.get("stock"), list):
             raise CalcError("invalid_input", f"items[{i}] ({mid}) needs target_uom and a stock list (it may be empty)")
+        _check_row_owners(i, mid, item)
         try:
             one = availability_waterfall(item["stock"], item["target_uom"], item.get("reservations"), item.get("inbound"),
                                          needed_by, for_project)

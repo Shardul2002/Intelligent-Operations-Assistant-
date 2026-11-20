@@ -7,4 +7,4 @@
   impossible conversion returns an error, never a guess.
 - Bad input returns a structured error (`invalid_input`, `unknown_unit`, `incompatible_units`).
 - It does no reconciliation: if two sources disagree, decide which figures to pass in.
-- `availability_waterfall` takes any number of materials per call, each in its own target unit.
+- `availability_waterfall` takes any number of materials per call, each in its own target unit; reservation and inbound rows must name their material.

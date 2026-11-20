@@ -160,7 +160,7 @@ def test_waterfall_refuses_a_reservation_without_project_id_when_for_project_is_
 def test_bulk_waterfall_equals_one_call_per_material_and_keeps_order():
     a = {"material_id": "A", "target_uom": "kg", "stock": QF2_STOCK_SQL}
     b = {"material_id": "B", "target_uom": "pcs", "stock": [{"qty_on_hand": 10, "qty_quality_hold": 2, "uom": "dozen"}],
-         "inbound": [{"qty_ordered": 50, "qty_received": 20, "uom": "pcs", "promised_date": "2026-11-01"}]}
+         "inbound": [{"material_id": "B", "qty_ordered": 50, "qty_received": 20, "uom": "pcs", "promised_date": "2026-11-01"}]}
     out = calc.availability_waterfall_bulk([a, b], needed_by="2026-11-30")
     mats = out["result"]["materials"]
     assert [m["material_id"] for m in mats] == ["A", "B"] and out["location"] == "availability_waterfall"
@@ -173,13 +173,13 @@ def test_bulk_waterfall_equals_one_call_per_material_and_keeps_order():
 
 def test_bulk_waterfall_applies_for_project_to_every_item_and_names_a_bad_item():
     stock = [{"qty_on_hand": 100, "qty_quality_hold": 0, "uom": "kg"}]
-    own = {"qty_reserved": 20, "uom": "kg", "project_id": "PRJ-1"}
-    other = {"qty_reserved": 20, "uom": "kg", "project_id": "PRJ-2"}
+    own = {"material_id": "A", "qty_reserved": 20, "uom": "kg", "project_id": "PRJ-1"}
+    other = {"material_id": "B", "qty_reserved": 20, "uom": "kg", "project_id": "PRJ-2"}
     items = [{"material_id": "A", "target_uom": "kg", "stock": stock, "reservations": [own]},
              {"material_id": "B", "target_uom": "kg", "stock": stock, "reservations": [other]}]
     mats = calc.availability_waterfall_bulk(items, for_project="PRJ-1")["result"]["materials"]
     assert [m["usable_now"] for m in mats] == [100.0, 80.0]  # own stays available, another project's is deducted
-    items[1]["reservations"] = [{"qty_reserved": 20, "uom": "kg"}]
+    items[1]["reservations"] = [{"material_id": "B", "qty_reserved": 20, "uom": "kg"}]
     with pytest.raises(calc.CalcError) as exc:
         calc.availability_waterfall_bulk(items, for_project="PRJ-1")
     assert exc.value.code == "invalid_input" and "items[1] (B)" in exc.value.message and "project_id" in exc.value.message
@@ -399,3 +399,20 @@ def test_server_lists_tools_and_returns_structured_errors():
     assert good["result"]["qty"] == 2000.0
     assert bad["error"]["code"] == "invalid_input"  # malformed row -> error envelope, not a traceback
     assert unit["error"]["code"] == "incompatible_units"
+
+
+def test_bulk_waterfall_refuses_a_row_of_another_material_or_one_that_does_not_say_whose_it_is():
+    stock = [{"qty_on_hand": 100, "qty_quality_hold": 0, "uom": "kg"}]
+    po = {"material_id": "OTHER", "qty_ordered": 683.5, "qty_received": 0, "uom": "kg", "promised_date": "2026-11-10"}
+    item = {"material_id": "A", "target_uom": "kg", "stock": stock, "inbound": [po]}
+    with pytest.raises(calc.CalcError) as exc:
+        calc.availability_waterfall_bulk([item], needed_by="2026-12-01")
+    assert exc.value.code == "invalid_input" and "inbound[0] belongs to OTHER, not A" in exc.value.message
+    ownerless = {**item, "inbound": [{k: v for k, v in po.items() if k != "material_id"}]}
+    with pytest.raises(calc.CalcError) as exc:
+        calc.availability_waterfall_bulk([ownerless], needed_by="2026-12-01")
+    assert "inbound[0] has no material_id" in exc.value.message
+    wrong_stock = {**item, "inbound": [], "stock": [{**stock[0], "material_id": "OTHER"}]}
+    _raises("invalid_input", calc.availability_waterfall_bulk, [wrong_stock])
+    mine = {**item, "inbound": [{**po, "material_id": "A"}]}
+    assert calc.availability_waterfall_bulk([mine], needed_by="2026-12-01")["result"]["materials"][0]["inbound_by_needed_by"] == 683.5
