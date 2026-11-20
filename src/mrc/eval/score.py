@@ -7,7 +7,9 @@ Everything is read from the trace alone (the agent records its final card in the
 scored later, or again after the scorer improves. Scores go in the sidecar `<trace_id>.scores.json` (tracing README).
 
 Checks, each pass / partial / fail / na, with expected and observed shown:
-- behaviour   answered, clarified or abstained as the card allows (`clarification_ok`, `abstain_expected`)
+- behaviour   the run did what the card expects: answered, asked a question (`clarify_expected`), or abstained
+              (`abstain_expected`; an answer with verdict CANNOT DETERMINE counts). Those two kinds of card are
+              scored on behaviour alone
 - verdict     equals `expected.verdict`
 - confidence  equals `expected.confidence`; lower is partial (cautious), higher is a fail (overconfident)
 - numbers     every non-zero number and ISO date in `expected.numbers` appears on the card within tolerance; usable-now
@@ -21,9 +23,14 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
 - brevity     headline, reasons and key numbers fit the above-the-fold word budget
 
+B1 and B2 answer in free text, not a card. Their trace is scored with the same checks where they apply: the verdict is
+read from the first sentence (yes / no / at risk / cannot determine, else N/A), the whole answer is searched for the
+expected figures, the answer is behaviour "clarify" if it ends in a question, and confidence and disclosure are not
+scored ("na"). That reading is a heuristic and is the weakest link of the comparison; it is stated in every result.
+
 Known limits: "numbers" looks for a value anywhere on the card, not tied to a material, so a small integer can match by
 coincidence; zero-valued expectations are not checked (a 0 is on too many cards). Planted-defect recall needs
-data/truth/ and is not scored yet. Verdict/numbers/confidence of free-text answers (B2) are not scored: B4 only.
+data/truth/ and is not scored yet.
 """
 
 from __future__ import annotations
@@ -63,6 +70,40 @@ def find_card(scenario_id: str) -> Path:
 SOURCE_OF = {"erp": "erp_sql", "excel": "excel_files", "doc_store": "doc_store"}
 
 
+FREE_TEXT_SYSTEMS = ("b1", "b2")
+_VERDICT_WORDS = (("CANNOT DETERMINE", re.compile(r"\b(?:cannot|can't|can not|unable to|not able to|couldn't|could not)\b[^.]{0,30}"
+                                                  r"\b(?:determine|find|answer|confirm)\b|\bno such\b|\bdoes not exist\b", re.I)),
+                  ("AT RISK", re.compile(r"\bat risk\b", re.I)), ("YES", re.compile(r"\byes\b", re.I)),
+                  ("NO", re.compile(r"\bno\b(?!\s+(?:such|shortage|issue))", re.I)))
+
+
+def _free_text_answer(events: list[dict[str, Any]]) -> str:
+    """The final answer text of a B1 (stage `answer`) or B2 (stage `agent_loop`) trace; empty if it never answered."""
+    for e in reversed(events):
+        if e["event"] == "stage_end" and e.get("stage") in ("answer", "agent_loop") and isinstance(e.get("detail"), dict):
+            text = e["detail"].get("answer")
+            if isinstance(text, str):
+                return "" if text.startswith("[budget exceeded") else text.strip()
+    return ""
+
+
+def _free_text_verdict(text: str) -> str:
+    """The verdict a reader takes from the first sentence of a free-text answer; N/A if it states none."""
+    first = re.split(r"(?<=[.!?])\s|\n", text.strip(), maxsplit=1)[0]
+    found = [(m.start(), name) for name, rx in _VERDICT_WORDS for m in [rx.search(first)] if m]
+    return min(found)[1] if found else "N/A"
+
+
+def _free_text_detail(text: str) -> dict[str, Any]:
+    """A free-text answer in the shape of a card, so the same checks can read it."""
+    if not text:
+        return {"outcome": "failed", "card": None}
+    asked = text.endswith("?")
+    card = {"verdict": _free_text_verdict(text), "confidence": None, "headline": text, "why": [], "key_numbers": [],
+            "conflicts_and_caveats": [], "not_verified": []}
+    return {"outcome": "clarify" if asked else "answered", "card": card}
+
+
 def read_run(events: list[dict[str, Any]]) -> dict[str, Any]:
     """The facts of a run, taken from its trace: outcome, card, tool calls, as_of."""
     start = next((e for e in events if e["event"] == "trace_start"), {})
@@ -74,7 +115,11 @@ def read_run(events: list[dict[str, Any]]) -> dict[str, Any]:
     detail = (end or {}).get("detail") or {}
     calls = [(e["server"], e["tool"], e.get("args") or {}, (e.get("detail") or {}).get("result", ""))
              for e in events if e["event"] == "tool_call"]
+    if start.get("system") in FREE_TEXT_SYSTEMS:
+        text = _free_text_answer(events)
+        detail = _free_text_detail(text)
     return {"scenario": start.get("scenario"), "system": start.get("system"), "as_of": start.get("as_of"),
+            "free_text": start.get("system") in FREE_TEXT_SYSTEMS,
             "outcome": detail.get("outcome") or "incomplete", "card": detail.get("card"),
             "violations": detail.get("violations") or [], "submission": detail.get("submission") or {},
             "sources": detail.get("sources"), "gap_rounds": detail.get("gap_rounds") or 0,
@@ -230,16 +275,25 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
     card, outcome = run["card"], run["outcome"]
     checks: list[dict[str, Any]] = []
 
-    # behaviour: did it do what the card allows (answer, ask, or abstain)?
-    want = "abstain" if spec.get("abstain_expected") else "answer"
-    allowed = {"abstain": {"abstained"}, "answer": {"answered"} | ({"clarify"} if spec.get("clarification_ok") else set())}[want]
-    checks.append(_check("behaviour", want if not spec.get("clarification_ok") else "answer or clarify", outcome,
-                         "pass" if outcome in allowed else "fail"))
+    # behaviour: did it do what the card allows (answer, ask, or abstain)? An abstaining card is also met by an answer
+    # whose verdict is CANNOT DETERMINE (the answer step's way of saying the evidence is in no source).
+    want = "abstain" if spec.get("abstain_expected") else "clarify" if spec.get("clarify_expected") else "answer"
+    cannot = outcome == "answered" and card is not None and card["verdict"] == "CANNOT DETERMINE"
+    asked_ok = outcome == "clarify" and bool(spec.get("clarification_ok"))
+    ok = {"abstain": outcome == "abstained" or cannot or asked_ok, "clarify": outcome == "clarify",
+          "answer": outcome == "answered" or asked_ok}[want]
+    checks.append(_check("behaviour", want if not spec.get("clarification_ok") or want != "answer" else "answer or clarify",
+                         "cannot determine (answered)" if cannot and want == "abstain" and outcome != "abstained" else outcome,
+                         "pass" if ok else "fail"))
+    if want != "answer":  # an adversarial card is scored on behaviour alone: there is no verdict, number or evidence to check
+        return _assemble(checks, run, events, outcome)
 
     answered = outcome == "answered" and card is not None
     checks.append(_check("verdict", exp.get("verdict"), card["verdict"] if card else None,
                          "pass" if answered and card["verdict"] == exp.get("verdict") else "fail"))
-    if exp.get("confidence"):
+    if exp.get("confidence") and run.get("free_text"):
+        checks.append(_check("confidence", exp["confidence"], "-", "na", "free text states no confidence"))
+    elif exp.get("confidence"):
         got = card["confidence"] if card else None
         if not answered:
             result = "fail"
@@ -274,14 +328,21 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
                 if run["as_of"] else [])
     disclosed = len((run["submission"] or {}).get("disclosed") or [])
     ok = answered and not run["violations"] and disclosed >= len(detected)
-    checks.append(_check("disclosure", f"{len(detected)} signals disclosed", f"{disclosed} disclosed", "pass" if ok else "fail",
-                         "; ".join(run["violations"])[:240] if run["violations"] else ""))
+    if run.get("free_text"):
+        checks.append(_check("disclosure", "-", "-", "na", "free text has no disclosure list"))
+    else:
+        checks.append(_check("disclosure", f"{len(detected)} signals disclosed", f"{disclosed} disclosed", "pass" if ok else "fail",
+                             "; ".join(run["violations"])[:240] if run["violations"] else ""))
 
     if answered:
         words = len(" ".join(str(x) for x in [card["headline"], *card["why"],
                                               *[f"{k['label']} {k['text']}" for k in card["key_numbers"]]]).split())
         checks.append(_check("brevity", f"<= {FOLD_WORDS} words", f"{words} words", "pass" if words <= FOLD_WORDS else "fail"))
 
+    return _assemble(checks, run, events, outcome)
+
+
+def _assemble(checks: list[dict[str, Any]], run: dict[str, Any], events: list[dict[str, Any]], outcome: str) -> dict[str, Any]:
     counts = {r: sum(c["result"] == r for c in checks) for r in ("pass", "partial", "fail")}
     scored = sum(counts.values())
     m = compute(events)

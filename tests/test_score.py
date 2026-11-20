@@ -220,3 +220,64 @@ def test_the_plan_must_name_the_sources_the_required_evidence_comes_from(tmp_pat
     assert sql_only["result"] == "fail" and "excel_files" in sql_only["note"]
     both = _by_id(_score(tmp_path, spec=spec, sources=["erp_sql", "excel_files"])[0])["plan"]
     assert both["result"] == "pass"
+
+
+def test_an_abstaining_card_is_scored_on_behaviour_alone_and_accepts_a_cannot_determine_answer(tmp_path):
+    spec = {**CARD, "abstain_expected": True, "expected": {"verdict": "CANNOT DETERMINE"}}
+    abstained, _ = _score(tmp_path, spec=spec, outcome="abstained", calls=[])
+    assert [c["id"] for c in abstained["checks"]] == ["behaviour"] and abstained["score"] == 1.0
+    said_so, _ = _score(tmp_path, spec=spec, card=_card(verdict="CANNOT DETERMINE"), calls=[])
+    assert _by_id(said_so)["behaviour"]["result"] == "pass" and said_so["score"] == 1.0
+    assert _by_id(_score(tmp_path, spec=spec, card=_card(verdict="YES"), calls=[])[0])["behaviour"]["result"] == "fail"
+    assert _by_id(_score(tmp_path, spec=spec, outcome="clarify", calls=[])[0])["behaviour"]["result"] == "fail"
+
+
+def test_a_clarify_card_wants_a_question_not_an_answer_or_an_abstention(tmp_path):
+    spec = {**CARD, "clarify_expected": True, "expected": {}}
+    asked, _ = _score(tmp_path, spec=spec, outcome="clarify", calls=[])
+    assert [c["id"] for c in asked["checks"]] == ["behaviour"] and asked["score"] == 1.0
+    assert _by_id(_score(tmp_path, spec=spec, calls=[])[0])["behaviour"]["result"] == "fail"
+    assert _by_id(_score(tmp_path, spec=spec, outcome="abstained", calls=[])[0])["behaviour"]["result"] == "fail"
+
+
+def test_an_abstaining_card_that_allows_clarification_accepts_a_question_too(tmp_path):
+    spec = {**CARD, "abstain_expected": True, "clarification_ok": True, "expected": {"verdict": "CANNOT DETERMINE"}}
+    assert _by_id(_score(tmp_path, spec=spec, outcome="clarify", calls=[])[0])["behaviour"]["result"] == "pass"
+
+
+def _free_text(tmp_path, answer, *, system="b2", spec=CARD, calls=None):
+    """A B1 / B2 trace: free-text answer in the `answer` (B1) or `agent_loop` (B2) stage, no card."""
+    spec_path = tmp_path / "card.yaml"
+    spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    with Tracer(tmp_path, question="q", system=system, scenario="unit", as_of=AS_OF) as t:
+        if system == "b2":
+            for server, tool, args, envelope in calls if calls is not None else dispatch_calls() + CALC_CALLS:
+                t.tool_call(server=server, tool=tool, args=args, result=json.dumps(envelope), latency_s=0.0)
+        with t.stage("answer" if system == "b1" else "agent_loop") as stage:
+            stage.done("answered", detail={"answer": answer})
+    return score_file(t.path, spec_path, write=False)
+
+
+def test_a_free_text_answer_is_scored_on_its_first_sentence_and_the_figures_anywhere_in_it(tmp_path):
+    result = _free_text(tmp_path, "Yes, we can dispatch. Copper needs 486.1 kg and 1,363.7 kg is usable now.")
+    by = _by_id(result)
+    assert by["behaviour"]["result"] == "pass" and by["verdict"]["result"] == "pass"
+    assert by["numbers"]["result"] == "pass" and by["evidence"]["result"] in ("pass", "partial")
+    assert by["confidence"]["result"] == "na" and by["disclosure"]["result"] == "na"
+    wrong = _by_id(_free_text(tmp_path, "No. The plate is short by 500 kg."))
+    assert wrong["verdict"]["result"] == "fail" and wrong["numbers"]["result"] == "fail"
+
+
+def test_a_b1_answer_has_no_evidence_and_a_question_is_a_clarification(tmp_path):
+    result = _free_text(tmp_path, "Yes, it should be fine.", system="b1")
+    assert _by_id(result)["evidence"]["result"] == "fail" and _by_id(result)["calculations"]["result"] == "fail"
+    spec = {**CARD, "clarify_expected": True, "expected": {}}
+    assert _by_id(_free_text(tmp_path, "Which project do you mean?", spec=spec))["behaviour"]["result"] == "pass"
+    abstain = {**CARD, "abstain_expected": True, "expected": {"verdict": "CANNOT DETERMINE"}}
+    assert _by_id(_free_text(tmp_path, "I cannot find a project called Epsilon in the data.", spec=abstain, calls=[]))["behaviour"]["result"] == "pass"
+    assert _by_id(_free_text(tmp_path, "Yes, Epsilon is ready.", spec=abstain, calls=[]))["behaviour"]["result"] == "fail"
+
+
+def test_an_unanswered_b2_run_fails_behaviour(tmp_path):
+    result = _free_text(tmp_path, "[budget exceeded: stopped after max tool calls without a final answer]")
+    assert result["outcome"] == "failed" and _by_id(result)["behaviour"]["result"] == "fail"

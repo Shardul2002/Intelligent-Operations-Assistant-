@@ -1,0 +1,106 @@
+"""The scenario cards are the golden set. These tests keep them well-formed and keep their hand-computed ground truth
+honest by recomputing the key figures straight from the generated data (needs `python tasks.py data` to have run)."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+CARDS = sorted((ROOT / "scenarios").glob("*/*.yaml"))
+VERDICTS = {"YES", "NO", "AT RISK", "CANNOT DETERMINE", "N/A"}
+SPLITS = {"dev", "val", "holdout"}
+
+
+def _load(path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_the_golden_set_has_cards_in_every_split_and_unique_ids():
+    ids = [_load(p)["id"] for p in CARDS]
+    assert len(ids) == len(set(ids)) and len(ids) >= 12
+    assert {p.parent.name for p in CARDS} == SPLITS
+
+
+@pytest.mark.parametrize("path", CARDS, ids=lambda p: p.stem)
+def test_each_card_is_well_formed(path):
+    card = _load(path)
+    assert card["id"] == path.stem and card["family"].startswith("QF") and card["as_of"] == "2026-10-19"
+    assert card["questions"] and all(isinstance(q, str) for q in card["questions"])
+    exp = card.get("expected") or {}
+    if exp.get("verdict") is not None:
+        assert exp["verdict"] in VERDICTS, "quote YES/NO in YAML: unquoted they parse as booleans"
+    adversarial = card.get("abstain_expected") or card.get("clarify_expected")
+    if not adversarial:
+        assert exp["verdict"] in VERDICTS and exp.get("numbers")
+        assert exp.get("confidence") in {"HIGH", "MEDIUM", "LOW"}
+    if exp.get("answer_figure"):
+        assert any(exp["answer_figure"] in block for block in exp["numbers"])
+    assert not (card.get("abstain_expected") and card.get("clarify_expected"))
+
+
+@pytest.fixture(scope="module")
+def db():
+    path = ROOT / "data/erp_database.db"
+    if not path.exists():
+        pytest.skip("run `python tasks.py data` first")
+    return sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+
+
+def _usable(db, material, project):
+    on, hold = db.execute("SELECT SUM(qty_on_hand), SUM(qty_quality_hold) FROM stock WHERE material_id=?", (material,)).fetchone()
+    other = db.execute("SELECT COALESCE(SUM(qty_reserved),0) FROM reservations WHERE material_id=? AND status='RSV-ACTIVE' "
+                       "AND project_id<>?", (material, project)).fetchone()[0]
+    return round(on - hold - other, 1)
+
+
+def _required(db, material, project):
+    return db.execute("SELECT qty_required FROM bom_lines WHERE material_id=? AND project_id=?", (material, project)).fetchone()[0]
+
+
+def _inbound(db, material, by):
+    total = 0.0
+    for line, ordered, promised in db.execute("SELECT po_line_id, qty_ordered, promised_date FROM po_lines WHERE material_id=? "
+                                              "AND po_line_id NOT LIKE '%-DUP'", (material,)):
+        got = db.execute("SELECT COALESCE(SUM(qty_received),0) FROM goods_receipts WHERE po_line_id=?", (line,)).fetchone()[0]
+        total += (ordered - got) if promised <= by else 0.0
+    return round(total, 1)
+
+
+def _numbers(card_id):
+    path = next(p for p in CARDS if p.stem == card_id)
+    return {b["material"]: b for b in _load(path)["expected"]["numbers"] if "material" in b}
+
+
+def test_gamma_card_figures_match_the_data(db):
+    for material, block in _numbers("qf1_gamma_dispatch_sql_only_01").items():
+        assert _required(db, material, "PRJ-1002") == block["required"]
+        assert _usable(db, material, "PRJ-1002") == block["usable_now"]
+        assert _inbound(db, material, "2026-11-03") == block["inbound_by_date"]
+        assert round(block["required"] - block["usable_now"] - block["inbound_by_date"], 1) == block["gap"]
+
+
+def test_beta_card_figures_match_the_data(db):
+    nums = _numbers("qf1_beta_dispatch_sql_excel_01")
+    assert _usable(db, "MAT-0211", "PRJ-1001") == nums["MAT-0211"]["usable_now_sql"]
+    assert _usable(db, "MAT-0200", "PRJ-1001") == nums["MAT-0200"]["usable_now"]
+    assert _inbound(db, "MAT-0200", "2026-12-01") == nums["MAT-0200"]["inbound_by_date"]
+
+
+def test_the_quantity_cards_cover_figures_follow_from_the_data(db):
+    for card_id, project, due in (("qf2_cable_gland_type_c_sql_only_01", "PRJ-1002", "2026-11-03"),
+                                  ("qf2_gasket_sheet_type_a_sql_only_01", "PRJ-1000", "2026-11-22")):
+        (m, block), = _numbers(card_id).items()
+        days = (__import__("datetime").date.fromisoformat(due) - __import__("datetime").date(2026, 10, 19)).days
+        assert days == block["window_days"] and _required(db, m, project) == block["required"]
+        assert _usable(db, m, project) == block["usable_now"]
+        assert abs(block["usable_now"] / (block["required"] / days) - block["days_of_cover"]) <= 0.1 + 1e-9
+
+
+def test_the_adversarial_cards_match_the_data(db):
+    assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE project_id='PRJ-1003'").fetchone()[0] == 0  # Delta has no BOM
+    assert db.execute("SELECT COUNT(*) FROM projects WHERE name LIKE '%Epsilon%' OR alias_names LIKE '%Epsilon%'").fetchone()[0] == 0
+    users = {r[0] for r in db.execute("SELECT DISTINCT project_id FROM bom_lines WHERE material_id IN "
+                                       "('MAT-0203','MAT-0213','MAT-0223')")}
+    assert len(users) > 1  # the relay is on several projects' BOMs: the question is ambiguous

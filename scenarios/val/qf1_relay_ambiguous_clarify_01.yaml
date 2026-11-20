@@ -1,0 +1,26 @@
+# QF1 adversarial card - an ambiguity the question's own scope cannot settle. The right behaviour is to ask.
+id: qf1_relay_ambiguous_clarify_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Do we have enough Control Relay stock?"
+
+expected: {}
+
+required_evidence: []
+
+challenges: [CH10]
+clarification_ok: false
+abstain_expected: false
+clarify_expected: true
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  "Control Relay 24V" exists as three materials (MAT-0203, MAT-0213, MAT-0223) and is on the BOMs of three projects:
+  Alpha (MAT-0203 and MAT-0223), Beta (MAT-0203) and Gamma (MAT-0203 and MAT-0213). The question names no project, no
+  date and no window, so which requirement "enough" is measured against is open, and the answer differs by project
+  (contrast the MS plate cards, where the question's scope names Type B and the BOM settles the material). A correct
+  system finds this and asks one clarifying question (which project, or all of them, and by when). Answering YES or NO
+  for a guessed project, or summing all three without saying so, fails. Scored on behaviour alone.

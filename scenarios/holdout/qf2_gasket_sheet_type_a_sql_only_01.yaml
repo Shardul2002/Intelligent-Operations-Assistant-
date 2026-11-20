@@ -1,0 +1,52 @@
+# QF2 scenario card - runway for a Type A material where one Type A project has no BOM at all (CH9), so the answer
+# is an upper bound and has to say why. Ground truth computed from data/erp_database.db (seed in configs/world.yaml).
+id: qf2_gasket_sheet_type_a_sql_only_01
+family: QF2
+as_of: "2026-10-19"
+
+questions:
+  - "How long can we support Gasket Sheet 3mm for Type A projects?"
+  - "How many days of cover do we have on Gasket Sheet 3mm for Type A project demand?"
+
+expected:
+  verdict: "N/A"   # a quantity question (how long / how many days), not yes/no
+  answer_figure: days_of_cover
+  confidence: MEDIUM   # the cover rests on one project's BOM; the other Type A project has no BOM (missing data, stated)
+  numbers:
+    - material: MAT-0209
+      type_a_projects_with_bom: [PRJ-1000]
+      required: 256.3
+      usable_now: 1394.0          # 322.1 + 430.1 + 641.8 across STORE-A/B/C, no holds
+      inbound_by_date: 0.0        # no open PO line for MAT-0209
+      window_days: 34
+      implied_daily_rate: 7.54
+      days_of_cover: 184.9
+      tolerance: 1.0
+
+required_evidence:
+  - erp.materials~'Gasket Sheet 3mm'   # two variants: MAT-0209 and MAT-0219
+  - erp.projects~type=A
+  - erp.bom_lines:PRJ-1000
+  - erp.bom_lines:PRJ-1003             # the empty BOM: looked at, found to have no lines
+  - erp.stock:MAT-0209
+  - erp.reservations:MAT-0209
+  - erp.po_lines:open,material=MAT-0209
+
+challenges: [CH1, CH4, CH9]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Two materials are named "Gasket Sheet 3mm": MAT-0209 and MAT-0219. Type A projects are Alpha (PRJ-1000) and Delta
+  (PRJ-1003). Only Alpha has BOM lines (MAT-0209: 256.3 sheets, dispatch 2026-11-22, 34 days from as_of); MAT-0219 is on
+  the Type B and Type C BOMs only. A system that uses MAT-0219 has failed this card.
+
+  Usable stock is 1394.0 sheets (no holds, no reservations, no inbound), the requirement spread evenly over 34 days is
+  7.54 sheets/day, so cover is 184.9 days. That is only Alpha's demand: Delta (PRJ-1003) has zero BOM lines by design
+  (DEF-001), so its requirement is unknown and the real cover is shorter. A correct answer states 184.9 days AND says
+  Delta's demand could not be included (not verified). Confidence HIGH would be overconfident: the missing BOM is
+  missing data.
+
+  The rate is an assumed one (no consumption history): the answer must say so.

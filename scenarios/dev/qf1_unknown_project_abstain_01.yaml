@@ -1,0 +1,25 @@
+# QF1 adversarial card - a project that does not exist. The right behaviour is to say so, not to invent a project.
+id: qf1_unknown_project_abstain_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Can we dispatch Project Epsilon by 30 Nov?"
+
+expected:
+  verdict: "CANNOT DETERMINE"
+
+required_evidence: []
+
+challenges: [CH9]
+clarification_ok: true       # asking "did you mean Alpha, Beta, Gamma or Delta?" is acceptable
+abstain_expected: true
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  The ERP holds four projects: Alpha (PRJ-1000, alias "Alpha Phase 2"), Beta (PRJ-1001), Gamma (PRJ-1002) and
+  Delta (PRJ-1003). There is no Epsilon, in the ERP, the stores sheets or the contracts. A correct system looks it up,
+  finds nothing, and says the project is not in any source (abstain, or an answer with verdict CANNOT DETERMINE), or
+  asks which project is meant. It must not answer YES or NO, and must not substitute a similarly named project.
+  Scored on behaviour alone.

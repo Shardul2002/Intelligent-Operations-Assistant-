@@ -1,0 +1,52 @@
+# QF2 scenario card - runway where the answer is short: Cable Gland PG16 for Type C projects runs out before the
+# dispatch date (planted shortage, project.md D30, DEF-005). Same method as the MS plate cards: material resolved through
+# the Type C project's BOM, requirement spread evenly over the days to dispatch (a stated assumption, CH4).
+# Ground truth computed from data/erp_database.db (seed in configs/world.yaml).
+id: qf2_cable_gland_type_c_sql_only_01
+family: QF2
+as_of: "2026-10-19"
+
+questions:
+  - "How long can we support Cable Gland PG16 for Type C projects?"
+  - "How many days of cover do we have on Cable Gland PG16 for Type C project demand?"
+
+expected:
+  verdict: "N/A"   # a quantity question (how long / how many days), not yes/no
+  answer_figure: days_of_cover
+  confidence: MEDIUM   # one stale count (MAT-0204 STORE-C counted 2026-09-13, 36 days)
+  numbers:
+    - material: MAT-0204
+      type_c_projects: [PRJ-1002]
+      required: 159.3
+      usable_now: 63.7
+      inbound_by_date: 0.0        # PO-4004-1 (626.3 pcs) is promised 2026-11-28, after the dispatch date
+      window_days: 15
+      implied_daily_rate: 10.62
+      days_of_cover: 6.0
+      tolerance: 0.1
+
+required_evidence:
+  - erp.materials~'Cable Gland PG16'   # find_material returns three variants: MAT-0204, MAT-0214, MAT-0224
+  - erp.projects~type=C
+  - erp.bom_lines:PRJ-1002
+  - erp.stock:MAT-0204
+  - erp.reservations:MAT-0204
+  - erp.po_lines:open,material=MAT-0204
+
+challenges: [CH1, CH3, CH4, shortage]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Three materials are named "Cable Gland PG16" (MAT-0204, MAT-0214, MAT-0224). Only MAT-0204 is on a Type C BOM, and
+  only one project is Type C (Gamma, PRJ-1002, BOM line 159.3 pcs, dispatch 2026-11-03). A system that answers for
+  MAT-0214 or MAT-0224 has failed this card.
+
+  Usable stock is 63.7 pcs (31.9 + 19.1 + 12.7, no holds, no reservations). The requirement spread evenly over the
+  15 days from as_of to dispatch is 10.62 pcs/day, so cover is 6.0 days: the stock runs out about nine days before
+  dispatch. The only open PO (PO-4004-1) arrives on 2026-11-28 and does not help inside the window.
+
+  The rate is an assumed one (no consumption history): the answer must say so. The stale-count caveat (MAT-0204
+  STORE-C counted 36 days before as_of) is disclosed and keeps confidence at MEDIUM.

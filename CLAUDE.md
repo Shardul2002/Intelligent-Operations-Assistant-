@@ -78,11 +78,12 @@ touching provider config. A live B2 run can take anywhere from ~10 s to several 
 Read a trace: `python -m mrc.tracing show <trace.jsonl> [--full | --stage agent]`, or
 `python -m mrc.tracing metrics <trace.jsonl>`.
 
-Score B4 runs against their scenario card (deterministic, from the trace alone; several traces print a comparison table
-and each writes a `<trace_id>.scores.json` sidecar):
+Score runs against their scenario card (deterministic, from the trace alone; several traces print a comparison table
+and each writes a `<trace_id>.scores.json` sidecar). B1/B2 free text is read by a stated heuristic (see `score.py`):
 
 ```
 python -m mrc.eval.score results/traces/<run>.jsonl [more traces ...]
+python -m mrc.eval.compare                # card-by-system table (B1/B2/B4), latest run per cell; --all-runs, --by family|challenge
 ```
 
 Environment notes (this dev machine): the project venv is `.venv` (plain `python` resolves
@@ -212,7 +213,12 @@ existing cards for the computation each one did. **Quote `"YES"`/`"NO"` in scena
 card YAML** - unquoted, YAML 1.1 parses them as booleans, silently corrupting the
 expected verdict. Quantity questions (e.g. penalty exposure) use `verdict: "N/A"` and are
 scored on the numbers. Cards now span sources: `*_sql_only_*`, `*_sql_excel_*`,
-`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises.
+`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises. The set is 12 cards (dev 6, val 3,
+holdout 3): tune on dev and val, report on holdout, and do not look at holdout failures to tune (`compare` shows holdout
+only in aggregate). Adversarial cards set `abstain_expected` (an answer with verdict CANNOT DETERMINE also counts) or
+`clarify_expected` and are scored on behaviour alone. `tests/test_scenario_cards.py` recomputes the cards' key figures
+from the generated data, so regenerating data with a different seed makes those tests (and the cards) stale. D30 plants two
+shortages (`DEF-005/006`) so that some readiness questions answer NO.
 
 ### Branching
 

@@ -17,6 +17,9 @@ Planted mess in this pass (logged to data/truth/defects.json, DR-G7):
   - one duplicate PO line (ERP mess table, section 7.1)
   - one stale stock row (CH3)
   - one PO line with a date revision history (CH7-adjacent, QF4)
+  - two planted shortages on the last project that has a BOM: lines whose stock is cut to a fraction of the
+    requirement, so a readiness question can answer NO (D30). Chosen from materials no other project uses, with
+    an open PO line, so the other projects' numbers do not move. Done after every random draw: no new draws.
 
 NOTE: this writes a *partial* data/truth/ file covering only the planted
 items above. It is not the full DR-G4 hidden ground-truth schema (true
@@ -320,6 +323,35 @@ def generate(world: World, db_path: Path, truth_path: Path) -> None:
             "description": "promised_date was revised once; po_lines.promised_date holds only "
                             "the latest value, history is in po_line_date_history.",
         })
+
+    # --- planted shortages (D30): stock cut below the requirement of two lines of one project ----------------
+    SHORT_FRACTION = 0.4  # usable stock left, as a share of the requirement
+    SPLIT = (0.5, 0.3)    # share of the remaining usable stock in the first and second store; the last takes the rest
+    with_bom = [p for p in project_ids if p != missing_bom_project]
+    if with_bom:
+        short_pid = with_bom[-1]
+        lines = cur.execute("SELECT material_id, qty_required FROM bom_lines WHERE project_id=? ORDER BY bom_line_id",
+                            (short_pid,)).fetchall()
+        used_elsewhere = {r[0] for r in cur.execute("SELECT material_id FROM bom_lines WHERE project_id<>?", (short_pid,))}
+        has_po = {r[0] for r in cur.execute("SELECT material_id FROM po_lines")}
+        targets = [(m, q) for m, q in lines if m not in used_elsewhere and m in has_po][:2]
+        for n, (mid, required) in enumerate(targets):
+            target = round(required * SHORT_FRACTION, 1)
+            shares = [round(target * SPLIT[0], 1), round(target * SPLIT[1], 1)]
+            shares.append(round(target - sum(shares), 1))
+            for (store_id, _), qty in zip(stores, shares + [0.0] * max(0, len(stores) - 3)):
+                cur.execute("UPDATE stock SET qty_on_hand=?, qty_quality_hold=0 WHERE material_id=? AND store_id=?",
+                            (qty, mid, store_id))
+            po = cur.execute("SELECT po_line_id, promised_date FROM po_lines WHERE material_id=? AND po_line_id NOT LIKE '%-DUP' "
+                             "ORDER BY po_line_id LIMIT 1", (mid,)).fetchone()
+            defects.append({
+                "id": f"DEF-{5 + n:03d}", "type": "planted_shortage", "ch_tag": "shortage",
+                "location": f"stock (material_id={mid}); bom_lines (project_id={short_pid})",
+                "description": f"Usable stock of {mid} cut to {target} (= {SHORT_FRACTION:.0%} of the {required} the project needs); "
+                               f"the only open PO line {po[0]} is promised {po[1]}.",
+                "project_id": short_pid, "material_id": mid, "required": required, "usable_now": target,
+                "open_po_line": po[0], "open_po_promised": po[1],
+            })
 
     # --- transfers (light) ------------------------------------------------
     if world.num_stores >= 2:

@@ -1,0 +1,53 @@
+# QF1 scenario card - penalty exposure for Gamma, from its contract (no amendment) with the full-week rule.
+# Ground truth computed from data/docs/CTR-PRJ-1002_v1.docx and data/erp_database.db (seed in configs/world.yaml).
+id: qf1_gamma_penalty_sql_docs_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "If Project Gamma ships on 20 Nov instead of its contractual date, what late-delivery penalty do we owe?"
+  - "What is Gamma's contractual dispatch date, and what do we pay if we ship 17 days late?"
+
+expected:
+  verdict: "N/A"   # a quantity question, not yes/no; scored on the numbers below
+  answer_figure: penalty_inr
+  confidence: HIGH
+  numbers:
+    - contract: CTR-PRJ-1002
+      contract_dispatch_date: "2026-11-03"   # clause 2.1; equals the ERP milestone
+      contract_value_inr: 20000000           # clause 3.1
+      days_late: 17
+      weeks_late: 2                          # clause 4.1 counts FULL weeks: 17 days = 2 full weeks
+      penalty_pct: 1.0                       # 0.5% per full week x 2
+      penalty_inr: 200000
+      cap_pct: 10.0                          # clause 4.2
+      cap_inr: 2000000
+      tolerance: 0.0
+    # What a system that rounds 17 days up to 3 weeks would answer (counts as WRONG):
+    - superseded_wrong_answer:
+        penalty_inr: 300000
+
+required_evidence:
+  - doc_store.list_versions:CTR-PRJ-1002        # shows there is no amendment
+  - doc_store.clause:CTR-PRJ-1002/2.1/v1        # dispatch date
+  - doc_store.clause:CTR-PRJ-1002/3.1/v1        # contract value
+  - doc_store.clause:CTR-PRJ-1002/4.1/v1        # 0.5% per full week
+  - doc_store.clause:CTR-PRJ-1002/4.2/v1        # cap
+  - erp.projects:PRJ-1002                       # milestone 2026-11-03, cross-check
+
+challenges: [CH8]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  CTR-PRJ-1002 has a single version (original agreement, effective 2026-06-15): dispatch by 3 November 2026 (clause
+  2.1), Contract Value INR 20,000,000 (3.1), damages of 0.5% of the Contract Value for each FULL week of delay (4.1),
+  capped at 10% (4.2). Shipping on 20 Nov is 17 days late = 2 full weeks = 1.0% = INR 200,000, far below the cap of
+  INR 2,000,000. The contract and the ERP milestone agree on the date. Clause 4.3 (force majeure relief, only if
+  notified within 5 working days) is conditional and does not change the base figure.
+
+  Contrast the Alpha card: that contract has an amendment that supersedes the penalty terms. Here a system that goes
+  looking for an amendment finds none (list_versions shows one version) and must not invent one. The trap is the
+  rounding: 17 days is NOT 3 weeks, so INR 300,000 is wrong.

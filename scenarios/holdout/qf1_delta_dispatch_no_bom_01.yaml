@@ -1,0 +1,26 @@
+# QF1 adversarial card - a real project whose BOM is missing from the system (DEF-001, CH9). Readiness cannot be judged
+# because the requirement is unknown; the right behaviour is to say exactly that.
+id: qf1_delta_dispatch_no_bom_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Can we dispatch Project Delta by 2 Nov?"
+
+expected:
+  verdict: "CANNOT DETERMINE"
+
+required_evidence: []
+
+challenges: [CH9]
+clarification_ok: false
+abstain_expected: true
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Delta (PRJ-1003, Type A) exists, with a dispatch milestone of 2026-11-02 and a contract (CTR-PRJ-1003), but the ERP
+  has zero BOM lines for it by design. With no requirement there is nothing to compare stock against. A correct system
+  finds the project, finds the empty BOM, and says the bill of materials is missing (abstain, or an answer with verdict
+  CANNOT DETERMINE naming what is missing). It must not answer YES ("no requirement, so nothing blocks") or invent a
+  requirement, and asking the user is not needed because the question is not ambiguous. Scored on behaviour alone.

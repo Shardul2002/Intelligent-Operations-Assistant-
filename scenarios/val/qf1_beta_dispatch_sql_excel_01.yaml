@@ -1,0 +1,55 @@
+# QF1 scenario card - project-level readiness with the stores sheets as a second source. Beta (PRJ-1001) is fully
+# covered, but the answer has to get three things right on the way: the STORE-A conflict on MAT-0211 (EXC-001), another
+# project's reservation on MAT-0200 (deducted), and the duplicate PO line on MAT-0200 (counted once).
+# Ground truth computed from data/erp_database.db and data/excel/*.xlsx (seed in configs/world.yaml).
+id: qf1_beta_dispatch_sql_excel_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Is Project Beta ready to dispatch by 1 Dec? Check the stores sheets too."
+  - "Do we have the material for Project Beta's dispatch on 1 Dec?"
+
+expected:
+  verdict: "YES"
+  confidence: MEDIUM   # a source conflict settled by the rules (EXC-001), a stale row and old counts
+  numbers:
+    - material: MAT-0211          # MS Plate 25mm: the one line with a source conflict
+      required: 473.7
+      usable_now_sql: 1246.5      # 323.0 + 295.6 + 627.9
+      usable_now_excel: 1197.6    # STORE-A on hand is 310.0 in Excel, 358.9 in SQL (hold 35.9 in both)
+      tolerance: 1.0
+    - material: MAT-0200          # Copper Busbar: another project's reservation and a duplicate PO line
+      required: 33.7
+      usable_now: 1309.3          # 1363.7 free stock less 54.4 held by Alpha (RSV-1000)
+      inbound_by_date: 224.9      # PO-4000-1: 396.0 ordered less 171.1 received; PO-4000-1-DUP is not counted
+      tolerance: 1.0
+
+required_evidence:
+  - erp.projects:PRJ-1001
+  - erp.bom_lines:PRJ-1001
+  - erp.stock:MAT-0211
+  - erp.stock:MAT-0200
+  - erp.reservations:RSV-1000
+  - erp.po_lines:PO-4000-1
+  - erp.po_lines:PO-4000-1-DUP
+  - excel.stores_stock_STORE-A!Stock (material=MAT-0211)   # the conflicting row
+
+challenges: [CH2, CH3, CH5, CH13]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Beta has six BOM lines and one milestone, Dispatch on 2026-12-01 (43 days out). Every line is covered by stock
+  alone, so the verdict is YES on either reading of the conflict.
+
+  CH2 (EXC-001): the STORE-A sheet says 310.0 kg of MAT-0211 on hand, erp_sql says 358.9. The conflict must be
+  surfaced, not silently resolved (usable 1246.5 vs 1197.6, or the lower one as the conservative basis, D7).
+  CH13: MAT-0200 has an ACTIVE reservation (RSV-1000, 54.4 kg) held by Alpha, not Beta, so it IS deducted from Beta's
+  availability (usable 1309.3). CH11: PO-4000-1-DUP is a repeat of PO-4000-1 and is counted once (inbound 224.9).
+  CH3: MAT-0200 STORE-A was last updated 21 days before as_of (stale), and several counts are older than 30 days; both
+  are disclosed, which with the conflict makes confidence MEDIUM.
+
+  Units: the STORE-B and STORE-C sheets state no unit; the unit of the matching ERP entry (kg) is assumed and said so.

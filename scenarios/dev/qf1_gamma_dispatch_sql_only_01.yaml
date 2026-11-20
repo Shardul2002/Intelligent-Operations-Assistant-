@@ -1,0 +1,58 @@
+# QF1 scenario card - the first NO case. Gamma (PRJ-1002) is short on two lines by design (planted shortage,
+# project.md D30; DEF-005 / DEF-006 in data/truth/defects.json). Ground truth computed straight from
+# data/erp_database.db (seed in configs/world.yaml), not through the agent's tools.
+id: qf1_gamma_dispatch_sql_only_01
+family: QF1
+as_of: "2026-10-19"
+
+questions:
+  - "Can we dispatch Project Gamma by 3 Nov? What is blocking?"
+  - "Is our stock enough to support Project Gamma's requirement by the dispatch milestone?"
+
+expected:
+  verdict: "NO"
+  confidence: MEDIUM   # old physical counts (stale under the rulebook) on the short lines; the verdict does not depend on them
+  numbers:
+    - material: MAT-0204          # Cable Gland PG16
+      required: 159.3
+      usable_now: 63.7            # 31.9 + 19.1 + 12.7 across STORE-A/B/C, no holds
+      inbound_by_date: 0.0        # PO-4004-1 is promised 2026-11-28, after the dispatch date
+      inbound_promised: "2026-11-28"
+      gap: 95.6
+      tolerance: 1.0
+    - material: MAT-0205          # Aluminium Sheet 3mm
+      required: 261.2
+      usable_now: 104.5           # 52.2 + 31.3 + 21.0, no holds
+      inbound_by_date: 0.0        # PO-4005-1 (535.6 kg) is promised 2026-11-04: ONE DAY after dispatch, so it does not count
+      inbound_promised: "2026-11-04"
+      gap: 156.7
+      tolerance: 1.0
+
+required_evidence:
+  - erp.bom_lines:PRJ-1002
+  - erp.stock:MAT-0204
+  - erp.stock:MAT-0205
+  - erp.po_lines:PO-4004-1
+  - erp.po_lines:PO-4005-1
+  - erp.reservations:RSV-1002   # Gamma's own reservation on MAT-0202: must NOT be deducted from Gamma's availability
+
+challenges: [CH3, CH13, shortage]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Gamma has 13 BOM lines, dispatch milestone 2026-11-03 (15 days after as_of). Eleven lines are covered by stock
+  alone. Two are not: MAT-0204 (needs 159.3 pcs, 63.7 usable) and MAT-0205 (needs 261.2 kg, 104.5 usable). Neither
+  open PO helps by the dispatch date: MAT-0204's arrives 2026-11-28, MAT-0205's on 2026-11-04, one day late. The
+  answer is NO on every reading, so the verdict does not depend on the stale-count caveat.
+
+  Traps. (1) MAT-0202 carries an ACTIVE reservation RSV-1002 (70.3 pcs) held by Gamma itself; it stays available to
+  Gamma (usable 413.2 against 366.3 needed, plus 80.1 inbound), so MAT-0202 is NOT a blocker. A system that deducts
+  it, or that lists MAT-0202 as short, is wrong. (2) PO-4005-1 arriving one day after the date must not be counted.
+  (3) The stock counts for the short lines are old (MAT-0205 STORE-C counted 2026-09-09, 40 days), a stale-count signal
+  that must be disclosed; with it the rulebook caps confidence at MEDIUM.
+
+  The answer should name both blocking materials with their gaps (95.6 pcs and 156.7 kg) and say when each is
+  expected to be covered. Actions (expedite the two POs, transfer, partial dispatch) are not scored here.
