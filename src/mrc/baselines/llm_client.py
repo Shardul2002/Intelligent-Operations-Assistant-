@@ -64,6 +64,12 @@ def model() -> str:
     return os.environ.get("LLM_MODEL", _provider()["default_model"])
 
 
+def planner_model() -> str:
+    """The model for turns where the agent plans (its first turn, and the turn after the answer step sends it back for
+    missing evidence). LLM_PLANNER_MODEL, otherwise the same as model()."""
+    return os.environ.get("LLM_PLANNER_MODEL") or model()
+
+
 def extra_body() -> dict[str, str]:
     """Provider-specific request fields beyond the standard OpenAI chat-completions
     shape (e.g. Groq's gpt-oss reasoning_effort). Empty for providers that don't need any."""

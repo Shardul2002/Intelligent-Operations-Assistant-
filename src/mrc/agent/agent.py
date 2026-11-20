@@ -75,6 +75,7 @@ class _Run:
         self.gap_rounds = 0
         self.gaps: list[list[Gap]] = []  # what the answer step said was missing, per round
         self.in_gap_round = False  # a plan revision while closing gaps does not use the replan budget
+        self.repair_turn = False  # the next agent turn repairs the plan after a gap report
         self.out_of_plan = 0
         self.repairs = 0
         self.budget_out = False
@@ -236,6 +237,7 @@ async def run(question: str, tracer: Tracer, as_of: str | None = None) -> AgentR
                     stage.done(f"Evidence is not enough: {len(gaps)} gap(s); sent back to gathering (round {round_})",
                                decision="repair", reason="; ".join(g.what for g in sub.missing),
                                detail={"outcome": "insufficient", "gaps": gaps, "gap_rounds": round_})
+                    state.repair_turn = True
                     messages.append({"role": "user", "content": _gap_message(sub.missing)})
                     continue
                 if sub is None:
@@ -259,8 +261,11 @@ async def _gather(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, messag
     Returns the run's result if it ended here (clarify, abstain, failure); None if ready to answer."""
     client, nudges = llm_client.client(), {"text": 0, "glitch": 0}
     for _ in range(cfg.budget.max_llm_rounds):
-        choice = traced_llm.chat(tracer, client, model=llm_client.model(), max_tokens=llm_client.max_tokens(),
-                                 tools=_exposed(state, pool), messages=messages, extra_body=llm_client.extra_body()).choices[0]
+        planning = not state.plan or state.repair_turn  # the turns that decide which sources to use
+        state.repair_turn = False
+        choice = traced_llm.chat(tracer, client, model=llm_client.planner_model() if planning else llm_client.model(),
+                                 max_tokens=llm_client.max_tokens(), tools=_exposed(state, pool), messages=messages,
+                                 extra_body=llm_client.extra_body()).choices[0]
         msg = choice.message
         if not msg.tool_calls:
             # An empty reply is a provider glitch (e.g. Gemini's MALFORMED_FUNCTION_CALL); text means the agent

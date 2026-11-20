@@ -57,7 +57,7 @@ how stale or disagreeing data is settled, the verdict and the confidence.
 Reply with ONLY a JSON object, no other text:
 {{"verdict": "YES" | "NO" | "AT RISK" | "CANNOT DETERMINE" | "N/A",
   "confidence": "HIGH" | "MEDIUM" | "LOW",
-  "key_numbers": [{{"label": str, "value": number or date string, "unit": str, "text": how it is shown, "refs": ["calc_2", "call_3"],
+  "key_numbers": [{{"label": str, "value": number or date string, "unit": str, "text": the figure as a person would say it, e.g. "113.2 days" or "INR 480,000", "refs": ["calc_2", "call_3"],
                     "headline": true on the one that answers the question}}],
   "disclosed": [{{"signal_id": "sig_1", "handling": which value you used and under which rule}}],
   "assumptions": [str], "not_verified": [str]}}

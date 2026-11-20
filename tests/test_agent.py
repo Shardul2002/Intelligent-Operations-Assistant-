@@ -64,6 +64,7 @@ def scripted(monkeypatch, tmp_path):
     answer_prompts: list[list[dict]] = []
     composer_inputs: list[str] = []
     tools_shown: list[set[str]] = []
+    gather_models: list[str] = []
     gather_messages: list[list[dict]] = []
 
     def run(script, answers=(), wording=None):
@@ -78,6 +79,7 @@ def scripted(monkeypatch, tmp_path):
                 answer_prompts.append([dict(m) for m in messages])
                 return _Response(next(replies))
             tools_shown.append({t["function"]["name"] for t in tools or []})
+            gather_models.append(model)
             gather_messages[:] = [[dict(m) for m in messages]]
             if messages[-1]["role"] == "tool":
                 seen_tool_results.append(messages[-1]["content"])
@@ -95,6 +97,7 @@ def scripted(monkeypatch, tmp_path):
 
     run.tool_results, run.answer_prompts, run.trace_dir = seen_tool_results, answer_prompts, tmp_path
     run.composer_inputs, run.tools_shown, run.gather_messages = composer_inputs, tools_shown, gather_messages
+    run.gather_models = gather_models
     return run
 
 
@@ -358,3 +361,20 @@ def test_a_refused_calculation_says_which_input_to_fix_and_where_a_derived_figur
 def test_the_answer_prompt_tells_the_model_to_ask_for_more_rather_than_declare_cannot_determine(scripted):
     scripted([_plan(["x"]), _call("done_gathering")], answers=[_answer()])
     assert "never a CANNOT DETERMINE" in scripted.answer_prompts[0][0]["content"]
+
+
+def test_the_planner_model_is_used_only_for_the_planning_turns(scripted, monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "base")
+    monkeypatch.setenv("LLM_PLANNER_MODEL", "planner")
+    scripted([_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering"),
+              _replan(["x", "y"], sources=EXCEL), _call("excel_files__list_workbooks"), _call("done_gathering")],
+             answers=[INSUFFICIENT, _answer(disclosed=STALE_AND_OLD)])
+    # plan, get_stock, done | the repair turn (update_plan), the excel call, done
+    assert scripted.gather_models == ["planner", "base", "base", "planner", "base", "base"]
+
+
+def test_without_a_planner_model_every_turn_uses_the_one_model(scripted, monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "base")
+    monkeypatch.delenv("LLM_PLANNER_MODEL", raising=False)
+    scripted([_plan(["x"]), _call("abstain", reason="x")])
+    assert scripted.gather_models == ["base", "base"]

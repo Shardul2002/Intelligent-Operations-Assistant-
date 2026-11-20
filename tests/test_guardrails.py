@@ -96,3 +96,11 @@ def test_a_yes_no_answer_may_mark_none_but_not_two():
     assert check_answer(_sub(), _seen(), {}) == []  # the default answer marks nothing
     two = [KeyNumber(label=x, value=1588.6, text="1,588.6", refs=["calc_1"], headline=True) for x in "ab"]
     assert "2 key numbers are marked headline" in check_answer(_sub(key_numbers=two), _seen(), {})[0]
+
+
+def test_a_key_numbers_text_must_be_a_readable_figure_not_a_result_object():
+    blob = KeyNumber(label="cover", value=113.15, text='{"days_low": 113.15, "days_high": 175.2}', refs=["calc_1"])
+    sentence = KeyNumber(label="cover", value=1588.6, text="about 1,588.6 kg of usable stock across the three stores", refs=["calc_1"])
+    assert "text must be the figure as a person would say it" in check_answer(_sub(key_numbers=[blob]), _seen(), {})[0]
+    assert "text must be the figure" in check_answer(_sub(key_numbers=[sentence]), _seen(), {})[0]
+    assert check_answer(_sub(), _seen(), {}) == []  # "1,588.6 kg" is fine

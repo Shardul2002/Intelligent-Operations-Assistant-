@@ -17,6 +17,9 @@ from mrc.agent.models import Signal, Submission
 from mrc.agent.verifier import TOLERANCE, _dates_in, _numbers_in
 
 
+MAX_TEXT = 40  # characters: a key number's text is a figure with its unit, not a sentence or a result object
+
+
 def _structured(payload: str) -> Any:
     try:
         return json.loads(payload)
@@ -99,6 +102,9 @@ def check_answer(sub: Submission, seen: Provenance, signals: dict[str, Signal]) 
     if sub.verdict == "N/A" and not marked:
         problems.append('a quantity answer must mark the key number that IS the answer with "headline": true')
     for k in sub.key_numbers:
+        if len(k.text) > MAX_TEXT or any(c in k.text for c in '{}[]"'):
+            problems.append(f"key number '{k.label}': text must be the figure as a person would say it (for example "
+                            f"'113.2 days' or 'INR 480,000'), not a data structure or a sentence")
         if not k.refs:
             problems.append(f"key number '{k.label}' cites nothing: refs must name the call_N / calc_N result it came from")
             continue
