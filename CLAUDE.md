@@ -194,6 +194,9 @@ per-question-type recipes.** A second step, in a fresh context, writes the verdi
 - **The rulebook** (`src/mrc/agent/rulebook.md`, versioned in `configs/agent.yaml`): company policy only - definitions,
   which source to trust, what to do when data is stale or sources disagree, confidence grading. No tool names, no
   procedures, no specific records (`tests/test_rulebook.py` enforces this).
+- **The plan** (D27): `record_plan(sources, steps)` names the sources; only those sources' tools plus `supply_calc` are exposed, and a
+  call outside them is refused. The answer step may reply `insufficient` with what is missing; the gathering agent repairs the plan
+  (`max_gap_rounds`) and calls only the additional tools. The scorer's `plan` check reads the planned sources.
 - **Guardrails** (code, same for every question): provenance of evidence and numbers, arithmetic only through
   `supply_calc`, disclosure of detected data-quality signals (`signals.py` detects, never decides), budgets.
 When a run goes wrong, read the trace, classify the cause (data context, rulebook, tool design, guardrail gap, model

@@ -24,8 +24,8 @@ def test_calc_inputs_copied_from_results_pass():
 
 
 def test_calc_input_typed_in_by_the_model_is_refused():
-    assert check_calc_args({"qty": 999}, _seen(), CONTEXT) == ["number 999 appears in no tool result"]
-    assert check_calc_args({"end": "2026-12-01"}, _seen(), CONTEXT) == ["date 2026-12-01 appears in no tool result"]
+    assert check_calc_args({"qty": 999}, _seen(), CONTEXT) == ["number 999 (in `qty`) appears in no tool result"]
+    assert check_calc_args({"end": "2026-12-01"}, _seen(), CONTEXT) == ["date 2026-12-01 (in `end`) appears in no tool result"]
 
 
 def test_numbers_and_the_as_of_date_in_the_question_need_no_tool_result():

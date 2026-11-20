@@ -7,10 +7,11 @@ as_of: "2026-10-19"
 
 questions:
   - "How long can we support 25mm MS plate for Type B projects?"
-  - "Is our MS Plate 25mm stock enough to cover Type B project demand?"
+  - "How many days of cover do we have on MS Plate 25mm for Type B project demand?"
 
 expected:
-  verdict: "YES"
+  verdict: "N/A"   # a quantity question (how long / how many days), not yes/no; scored on the numbers below
+  answer_figure: days_of_cover   # the headline must state it
   confidence: HIGH
   numbers:
     - material: MAT-0211

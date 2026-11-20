@@ -18,6 +18,7 @@ class Budget(BaseModel):
     max_replans: int
     max_repairs: int
     max_llm_rounds: int
+    max_gap_rounds: int
 
 
 class Tolerance(BaseModel):

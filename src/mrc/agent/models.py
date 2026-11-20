@@ -110,6 +110,21 @@ class Submission(BaseModel):
     not_verified: list[str] = Field(default_factory=list)
 
 
+class Gap(BaseModel):
+    """A fact the question needs that no gathered result contains."""
+
+    what: str
+    why: str = ""
+    source: str | None = None  # a source that might hold it, if the answer step can tell
+
+
+class Insufficient(BaseModel):
+    """The answer step's other reply: the evidence is not enough, and what is missing (D27)."""
+
+    status: Literal["insufficient"]
+    missing: list[Gap] = Field(min_length=1)
+
+
 class AgentResult(BaseModel):
     """How a run ended. `card` is set unless the agent asked the user a question."""
 
@@ -122,3 +137,6 @@ class AgentResult(BaseModel):
     signals: dict[str, Signal] = Field(default_factory=dict)
     violations: list[str] = Field(default_factory=list)  # guardrail problems the agent did not fix
     tool_calls: int = 0
+    sources: list[str] = Field(default_factory=list)  # the sources the plan named, as last updated
+    gap_rounds: int = 0  # times the answer step sent the agent back for missing evidence
+    out_of_plan: int = 0  # tool calls refused because their source was not in the plan

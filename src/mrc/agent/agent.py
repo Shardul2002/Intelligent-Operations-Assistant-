@@ -21,7 +21,7 @@ from mrc.agent import answerer, composer, guardrails, prompts, signals, verifier
 from mrc.agent.config import load_config, load_rulebook, world_as_of
 from mrc.agent.mappers import EvidenceFactory, map_result
 from mrc.agent.mcp_pool import BudgetExceeded, McpPool
-from mrc.agent.models import (AgentResult, AnswerCard, CalcResult, Computation, EvidenceItem, Submission)
+from mrc.agent.models import (AgentResult, AnswerCard, CalcResult, Computation, EvidenceItem, Gap, Insufficient, Submission)
 from mrc.baselines import llm_client
 from mrc.tracing import llm as traced_llm
 from mrc.tracing.tracer import Tracer
@@ -31,17 +31,20 @@ WORDING_ATTEMPTS = 2  # composer tries before the deterministic template is used
 
 _STEPS = {"type": "array", "items": {"type": "string"}, "description": "Short plain-English steps."}
 _TEXT_LIST = {"type": "array", "items": {"type": "string"}}
+_SOURCES = {"type": "array", "description": "Every source you will use (the complete list), each with the reason. Only these sources' tools are available.",
+            "items": {"type": "object", "properties": {"source": {"type": "string"}, "why": {"type": "string"}},
+                      "required": ["source", "why"]}}
 
 LOCAL_TOOLS: list[dict[str, Any]] = [
     {"type": "function", "function": {
         "name": "record_plan",
-        "description": "Record your plan before using any data tool. Call once, first.",
-        "parameters": {"type": "object", "properties": {"steps": _STEPS}, "required": ["steps"]}}},
+        "description": "Record your plan before using any data tool: the sources you need and why, and your steps. Call once, first.",
+        "parameters": {"type": "object", "properties": {"sources": _SOURCES, "steps": _STEPS}, "required": ["sources", "steps"]}}},
     {"type": "function", "function": {
         "name": "update_plan",
-        "description": "Replace your plan when what you learned changes it. Limited number of revisions.",
-        "parameters": {"type": "object", "properties": {"steps": _STEPS, "reason": {"type": "string"}},
-                       "required": ["steps", "reason"]}}},
+        "description": "Replace your plan when what you learned changes it, for example to add a source. Limited number of revisions.",
+        "parameters": {"type": "object", "properties": {"sources": _SOURCES, "steps": _STEPS, "reason": {"type": "string"}},
+                       "required": ["sources", "steps", "reason"]}}},
     {"type": "function", "function": {
         "name": "ask_user",
         "description": "Ask one clarifying question when an ambiguity would change the answer. Ends the run.",
@@ -66,7 +69,13 @@ class _Run:
         self.as_of = as_of
         self.context = f"{question} {as_of}"  # text the agent was given outright, so numbers in it need no tool result
         self.plan: list[str] = []
+        self.sources: dict[str, str] = {}  # the sources the plan names -> why; only their tools (and supply_calc) are exposed
+        self.available: list[str] = []  # every data source that exists
         self.replans = 0
+        self.gap_rounds = 0
+        self.gaps: list[list[Gap]] = []  # what the answer step said was missing, per round
+        self.in_gap_round = False  # a plan revision while closing gaps does not use the replan budget
+        self.out_of_plan = 0
         self.repairs = 0
         self.budget_out = False
         self.ready = False  # the agent called done_gathering
@@ -105,7 +114,9 @@ async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str,
             if run.repairs <= cfg.budget.max_repairs:
                 tracer.repair(f"{server}.{tool} refused: {reason}", detail={"args": args})
                 return ("Rejected, nothing was calculated: " + reason + ". Pass values exactly as they appear in earlier "
-                        "[call_N] / [calc_N] results; do not compute them yourself.")
+                        "[call_N] / [calc_N] results; do not compute them yourself. A figure you worked out (a rate, a total, a "
+                        "difference) is in no result: get it from a supply_calc tool first, or pass the quantities and dates it is "
+                        "made from, as the results show them, to a tool that takes them.")
             run.violations.append(f"{tool}: {reason}")  # repairs used up: let it through, but it is on the card
     try:
         payload, span = await pool.call(tracer, server, tool, args)
@@ -171,7 +182,8 @@ def _caveats(run: _Run, sub: Submission) -> list[str]:
 
 def _result(run: _Run, outcome: str, card: AnswerCard | None = None, question: str | None = None) -> AgentResult:
     return AgentResult(outcome=outcome, card=card, question_for_user=question, plan=run.plan, evidence=run.evidence,
-                       calcs=run.calcs, signals=run.book.current, violations=run.violations, tool_calls=run.calls + run.calc_n)
+                       calcs=run.calcs, signals=run.book.current, violations=run.violations, tool_calls=run.calls + run.calc_n,
+                       sources=list(run.sources), gap_rounds=run.gap_rounds, out_of_plan=run.out_of_plan)
 
 
 def _end(stage, run: _Run, outcome: str, summary: str, decision: str, *, reason: str | None = None,
@@ -179,9 +191,19 @@ def _end(stage, run: _Run, outcome: str, summary: str, decision: str, *, reason:
     """Close the agent stage and build the result. The trace keeps the outcome and the final card (what a scorer reads)."""
     result = _result(run, outcome, card, question)
     stage.done(summary, decision=decision, reason=reason,
-               detail={"outcome": outcome, "plan": run.plan, "violations": run.violations, "question_for_user": question,
+               detail={"outcome": outcome, "plan": run.plan, "sources": list(run.sources), "gap_rounds": run.gap_rounds,
+                       "out_of_plan": run.out_of_plan, "violations": run.violations, "question_for_user": question,
                        "card": card.model_dump() if card else None, **extra})
     return result
+
+
+def _gap_message(gaps: list[Gap]) -> str:
+    lines = "\n".join(f"- {g.what}" + (f" (why: {g.why})" if g.why else "") + (f" [maybe in: {g.source}]" if g.source else "")
+                      for g in gaps)
+    return ("The answer step cannot answer yet. Evidence it found missing:\n" + lines + "\n"
+            "Repair your plan: use update_plan (the complete list of sources, with the reason) if a source must be added, call only "
+            "the additional tools these gaps need, and then call done_gathering. Do not repeat calls already made. If no source "
+            "can supply a gap, call done_gathering anyway.")
 
 
 async def run(question: str, tracer: Tracer, as_of: str | None = None) -> AgentResult:
@@ -189,32 +211,56 @@ async def run(question: str, tracer: Tracer, as_of: str | None = None) -> AgentR
     as_of = as_of or world_as_of()
     state = _Run(question, as_of)
     async with McpPool(cfg.budget.max_tool_calls) as pool:
-        with tracer.stage("agent", input={"question": question, "as_of": as_of}) as stage:
-            ended = await _gather(state, pool, tracer, cfg, stage, question)
-            if ended is not None:
-                return ended
+        state.available = [s for s in pool.sources() if s != CALC_SERVER]
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": prompts.agent(state.as_of, load_rulebook(), pool.guides())},
+            {"role": "user", "content": question}]
+        round_, answered_at = 0, -1  # the tool calls made when the answer step last ran
+        while True:
+            with tracer.stage("agent", round_ + 1, input={"question": question, "as_of": as_of}) as stage:
+                ended = await _gather(state, pool, tracer, cfg, stage, messages)
+                if ended is not None:
+                    return ended
+            # A round that gathered nothing new cannot fill a gap: the answer step must answer with what it has.
+            more = round_ < cfg.budget.max_gap_rounds and state.calls + state.calc_n > answered_at
+            answered_at = state.calls + state.calc_n
+            with tracer.stage("answer", round_ + 1, input={"calculations": [c.id for c in state.calcs],
+                                                           "data_calls": [d[0] for d in state.data],
+                                                           "signals": sorted(state.book.current)}) as stage:
+                sub = await asyncio.to_thread(answerer.run, tracer, state, question, cfg, more)
+                if isinstance(sub, Insufficient):
+                    round_ += 1
+                    state.gap_rounds, state.in_gap_round, state.ready = round_, True, False
+                    state.gaps.append(sub.missing)
+                    gaps = [g.model_dump() for g in sub.missing]
+                    stage.done(f"Evidence is not enough: {len(gaps)} gap(s); sent back to gathering (round {round_})",
+                               decision="repair", reason="; ".join(g.what for g in sub.missing),
+                               detail={"outcome": "insufficient", "gaps": gaps, "gap_rounds": round_})
+                    messages.append({"role": "user", "content": _gap_message(sub.missing)})
+                    continue
+                if sub is None:
+                    card = _template_card(None, "CANNOT DETERMINE", "The answer could not be written.", tracer.trace_id, state.violations)
+                    return _end(stage, state, "failed", "The answer step produced no valid answer", "failed", reason="no valid reply", card=card)
+                card = await _compose(state, tracer, question, sub, _caveats(state, sub))
+                return _end(stage, state, "answered", f"Answered {sub.verdict}, confidence {card.confidence}", "continue", card=card,
+                            submission=sub.model_dump())
 
-    with tracer.stage("answer", input={"calculations": [c.id for c in state.calcs], "data_calls": [d[0] for d in state.data],
-                                       "signals": sorted(state.book.current)}) as stage:
-        sub = await asyncio.to_thread(answerer.run, tracer, state, question, cfg)
-        if sub is None:
-            card = _template_card(None, "CANNOT DETERMINE", "The answer could not be written.", tracer.trace_id, state.violations)
-            return _end(stage, state, "failed", "The answer step produced no valid answer", "failed", reason="no valid reply", card=card)
-        card = await _compose(state, tracer, question, sub, _caveats(state, sub))
-        return _end(stage, state, "answered", f"Answered {sub.verdict}, confidence {card.confidence}", "continue", card=card,
-                    submission=sub.model_dump())
+
+def _exposed(state: _Run, pool: McpPool) -> list[dict[str, Any]]:
+    """The tools the agent may see now: none of the data tools until a plan names sources, then only those sources' tools
+    and the calculator's."""
+    if not state.sources:
+        return LOCAL_TOOLS
+    return LOCAL_TOOLS + pool.agent_tools({*state.sources, CALC_SERVER})
 
 
-async def _gather(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, question: str) -> AgentResult | None:
-    """The agent loop. Returns the run's result if it ended here (clarify, abstain, failure); None if ready to answer."""
-    tools = LOCAL_TOOLS + pool.agent_tools()
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": prompts.agent(state.as_of, load_rulebook(), pool.guides())},
-        {"role": "user", "content": question}]
+async def _gather(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, messages: list[dict[str, Any]]) -> AgentResult | None:
+    """The agent loop; `messages` is the whole conversation and is continued when the answer step sends the agent back.
+    Returns the run's result if it ended here (clarify, abstain, failure); None if ready to answer."""
     client, nudges = llm_client.client(), {"text": 0, "glitch": 0}
     for _ in range(cfg.budget.max_llm_rounds):
         choice = traced_llm.chat(tracer, client, model=llm_client.model(), max_tokens=llm_client.max_tokens(),
-                                 tools=tools, messages=messages, extra_body=llm_client.extra_body()).choices[0]
+                                 tools=_exposed(state, pool), messages=messages, extra_body=llm_client.extra_body()).choices[0]
         msg = choice.message
         if not msg.tool_calls:
             # An empty reply is a provider glitch (e.g. Gemini's MALFORMED_FUNCTION_CALL); text means the agent
@@ -248,12 +294,28 @@ async def _gather(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, questi
                 return done
             if state.ready:
                 stage.done(f"Finished gathering after {state.calls + state.calc_n} tool calls", decision="continue",
-                           detail={"outcome": "gathered", "plan": state.plan, "violations": state.violations})
+                           detail={"outcome": "gathered", "plan": state.plan, "sources": list(state.sources),
+                                   "violations": state.violations})
                 return None
 
     card = _template_card(None, "CANNOT DETERMINE", "No answer within the turn budget.", tracer.trace_id, state.violations)
     return _end(stage, state, "budget_exceeded", f"Stopped after {cfg.budget.max_llm_rounds} model turns without finishing",
                 "failed", reason="max_llm_rounds used up", card=card)
+
+
+def _read_sources(args: dict[str, Any], pool: McpPool) -> tuple[dict[str, str] | None, str]:
+    """The sources a plan names -> why, or (None, what to tell the agent) if the list is unusable."""
+    valid = sorted(s for s in pool.sources() if s != CALC_SERVER)
+    raw = args.get("sources")
+    if not isinstance(raw, list) or not raw:
+        return None, f"Name at least one source in `sources`, each with a reason. The sources are: {', '.join(valid)}."
+    chosen: dict[str, str] = {}
+    for item in raw:
+        name, why = (item.get("source"), item.get("why", "")) if isinstance(item, dict) else (item, "")
+        if name not in valid:
+            return None, f"{name!r} is not a source. The sources are: {', '.join(valid)} (supply_calc is always available)."
+        chosen[str(name)] = str(why)
+    return chosen, ""
 
 
 async def _dispatch(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, name: str,
@@ -262,15 +324,22 @@ async def _dispatch(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, name
     if name == "record_plan":
         if state.plan:
             return None, "A plan is already recorded; use update_plan to change it."
-        state.plan = [str(s) for s in args.get("steps", [])]
-        return None, "Plan recorded."
+        sources, problem = _read_sources(args, pool)
+        if sources is None:
+            return None, problem
+        state.plan, state.sources = [str(s) for s in args.get("steps", [])], sources
+        return None, f"Plan recorded. Tools available now: those of {', '.join(sources)}, and supply_calc."
     if name == "update_plan":
-        if state.replans >= cfg.budget.max_replans:
+        if not state.in_gap_round and state.replans >= cfg.budget.max_replans:
             return None, "No plan revisions left. Continue, call done_gathering, or abstain."
-        state.replans += 1
-        state.plan = [str(s) for s in args.get("steps", [])]
-        tracer.replan(str(args.get("reason", "")), detail={"steps": state.plan})
-        return None, "Plan updated."
+        sources, problem = _read_sources(args, pool)
+        if sources is None:
+            return None, problem
+        if not state.in_gap_round:
+            state.replans += 1
+        state.plan, state.sources = [str(s) for s in args.get("steps", [])], sources
+        tracer.replan(str(args.get("reason", "")), detail={"steps": state.plan, "sources": list(sources)})
+        return None, f"Plan updated. Tools available now: those of {', '.join(sources)}, and supply_calc."
     if name == "ask_user":
         options = args.get("options") or []
         text = str(args.get("question", "")) + (f" Options: {', '.join(map(str, options))}" if options else "")
@@ -290,6 +359,12 @@ async def _dispatch(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, name
         return None, f"No tool named {name!r}."
     if not state.plan:
         return None, "Record a plan with record_plan before using data tools."
+    server = resolved[0]
+    if server != CALC_SERVER and server not in state.sources:
+        state.out_of_plan += 1
+        tracer.repair(f"{name} refused: {server} is not in the plan")
+        return None, (f"{server} is not in your plan, so its tools are not available. If you need it, call update_plan with "
+                      f"the complete list of sources and the reason (now: {', '.join(state.sources)}).")
     if state.budget_out:
         return None, "Tool-call budget used up. Call done_gathering with what you have, or abstain."
     return None, await _data_tool(state, pool, tracer, cfg, *resolved, args)

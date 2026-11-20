@@ -36,6 +36,17 @@ def _call(name, **args):
     return ("call", name, args)
 
 
+SQL = [{"source": "erp_sql", "why": "stock and projects"}]
+
+
+def _plan(steps, sources=SQL):
+    return _call("record_plan", sources=sources, steps=steps)
+
+
+def _replan(steps, sources=SQL):
+    return _call("update_plan", sources=sources, steps=steps, reason="r")
+
+
 def _answer(**kw):
     """What the answer step replies: JSON text."""
     return json.dumps({"verdict": "YES", "confidence": "MEDIUM", "key_numbers": [], "disclosed": [], **kw})
@@ -52,6 +63,8 @@ def scripted(monkeypatch, tmp_path):
     seen_tool_results: list[str] = []
     answer_prompts: list[list[dict]] = []
     composer_inputs: list[str] = []
+    tools_shown: list[set[str]] = []
+    gather_messages: list[list[dict]] = []
 
     def run(script, answers=(), wording=None):
         turns, replies, n = iter(script), iter(answers), [0]
@@ -64,6 +77,8 @@ def scripted(monkeypatch, tmp_path):
             if system.startswith("[stage: answer]"):
                 answer_prompts.append([dict(m) for m in messages])
                 return _Response(next(replies))
+            tools_shown.append({t["function"]["name"] for t in tools or []})
+            gather_messages[:] = [[dict(m) for m in messages]]
             if messages[-1]["role"] == "tool":
                 seen_tool_results.append(messages[-1]["content"])
             step = next(turns)  # one call, or a list of calls made together in one turn
@@ -79,7 +94,7 @@ def scripted(monkeypatch, tmp_path):
             return agent.run_sync("Can we dispatch Alpha?", tracer, AS_OF)
 
     run.tool_results, run.answer_prompts, run.trace_dir = seen_tool_results, answer_prompts, tmp_path
-    run.composer_inputs = composer_inputs
+    run.composer_inputs, run.tools_shown, run.gather_messages = composer_inputs, tools_shown, gather_messages
     return run
 
 
@@ -90,7 +105,7 @@ def test_a_data_tool_before_a_plan_is_refused(scripted):
 
 
 def test_several_independent_calls_in_one_turn_are_all_run_and_each_tagged(scripted):
-    result = scripted([_call("record_plan", steps=["x"]),
+    result = scripted([_plan(["x"]),
                        [_call("erp_sql__get_project", project_id="PRJ-1000"), _call("erp_sql__get_bom", project_id="PRJ-1000")],
                        _call("done_gathering")], answers=[_answer()])
     assert result.tool_calls == 2 and result.outcome == "answered"
@@ -105,7 +120,7 @@ def test_a_reservation_left_out_of_a_calculation_is_shown_to_the_agent_and_clear
     stock = [{"qty_on_hand": r["qty_on_hand"], "qty_quality_hold": r["qty_quality_hold"], "uom": r["uom"]} for r in rows]
     item = {"material_id": "MAT-0202", "target_uom": rows[0]["uom"], "stock": stock, "reservations": []}
     held = {"reservation_id": "RSV-1002", "qty_reserved": 70.3, "uom": "pcs", "project_id": "PRJ-1002", "status": "ACTIVE"}
-    result = scripted([_call("record_plan", steps=["x"]),
+    result = scripted([_plan(["x"]),
                        _call("erp_sql__get_stock", material_ids=["MAT-0202"]),
                        _call("erp_sql__get_reservations", material_ids=["MAT-0202"]),
                        _call("supply_calc__availability_waterfall", items=[item]),
@@ -125,7 +140,7 @@ def _quantity_answer():
     return qty, _answer(verdict="N/A", disclosed=STALE_AND_OLD, key_numbers=[key])
 
 
-GATHER_STOCK = [_call("record_plan", steps=["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")]
+GATHER_STOCK = [_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")]
 
 
 def test_the_composer_is_told_the_answer_figure_and_a_headline_that_states_it_is_accepted(scripted):
@@ -148,7 +163,7 @@ def test_finishing_before_a_plan_is_refused(scripted):
 
 
 def test_a_calculation_input_no_result_contains_is_refused_and_nothing_is_calculated(scripted):
-    result = scripted([_call("record_plan", steps=["convert"]),
+    result = scripted([_plan(["convert"]),
                        _call("supply_calc__convert_units", qty=123456.0, from_uom="kg", to_uom="g"),
                        _call("abstain", reason="x")])
     assert "Rejected, nothing was calculated" in scripted.tool_results[1]
@@ -156,7 +171,7 @@ def test_a_calculation_input_no_result_contains_is_refused_and_nothing_is_calcul
 
 
 def test_the_answer_step_sees_the_evidence_and_rulebook_but_not_the_gathering_conversation(scripted):
-    scripted([_call("record_plan", steps=["read stock for MAT-0200"]),
+    scripted([_plan(["read stock for MAT-0200"]),
               _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
              answers=[_answer(disclosed=STALE_AND_OLD)])
     assert "[call_1]" in scripted.tool_results[1] and "[new data-quality signal sig_1 (stale_record)]" in scripted.tool_results[1]
@@ -167,7 +182,7 @@ def test_the_answer_step_sees_the_evidence_and_rulebook_but_not_the_gathering_co
 
 
 def test_the_answer_is_refused_until_every_signal_is_disclosed_then_the_card_is_composed(scripted):
-    result = scripted([_call("record_plan", steps=["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
+    result = scripted([_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
                        _call("done_gathering")],
                       answers=[_answer(), _answer(disclosed=STALE_AND_OLD)])
     refusal = scripted.answer_prompts[1][-1]["content"]
@@ -179,34 +194,34 @@ def test_the_answer_is_refused_until_every_signal_is_disclosed_then_the_card_is_
 
 
 def test_an_unreadable_answer_is_sent_back_and_a_valid_one_accepted(scripted):
-    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")],
+    result = scripted([_plan(["x"]), _call("done_gathering")],
                       answers=["I think the answer is yes.", _answer()])
     assert "was not valid" in scripted.answer_prompts[1][-1]["content"]
     assert result.outcome == "answered" and result.violations == []
 
 
 def test_when_the_answer_step_never_produces_valid_json_the_run_fails_cleanly(scripted):
-    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=["no", "no", "no"])
+    result = scripted([_plan(["x"]), _call("done_gathering")], answers=["no", "no", "no"])
     assert result.outcome == "failed" and result.card.verdict == "CANNOT DETERMINE" and result.card.confidence == "LOW"
 
 
 def test_when_repairs_run_out_the_card_goes_out_low_with_the_problem_listed(scripted):
     bad = _answer(confidence="HIGH", key_numbers=[{"label": "gap", "value": 42, "text": "42", "refs": []}])
-    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[bad, bad, bad])
+    result = scripted([_plan(["x"]), _call("done_gathering")], answers=[bad, bad, bad])
     assert result.outcome == "answered" and result.card.confidence == "LOW"
     assert any("cites nothing" in v for v in result.violations)
     assert any(c.startswith("Unresolved:") for c in result.card.conflicts_and_caveats)
 
 
 def test_wording_with_an_untraceable_figure_falls_back_to_the_template(scripted):
-    result = scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[_answer(confidence="HIGH")],
+    result = scripted([_plan(["x"]), _call("done_gathering")], answers=[_answer(confidence="HIGH")],
                       wording={"headline": "We have 777 units to spare.", "why": []})
     assert result.card.headline.startswith("Verdict: YES")
 
 
 def test_plan_revisions_are_limited_and_ask_user_ends_the_run(scripted):
-    result = scripted([_call("record_plan", steps=["a"]), _call("update_plan", steps=["b"], reason="r"),
-                       _call("update_plan", steps=["c"], reason="r"), _call("update_plan", steps=["d"], reason="r"),
+    result = scripted([_plan(["a"]), _replan(["b"]),
+                       _replan(["c"]), _replan(["d"]),
                        _call("ask_user", question="Which project?", options=["Alpha", "Beta"])])
     assert "No plan revisions left" in scripted.tool_results[3]
     assert result.outcome == "clarify" and "Alpha, Beta" in result.question_for_user and result.plan == ["c"]
@@ -217,7 +232,7 @@ def test_the_trace_records_the_outcome_and_the_card_so_a_run_can_be_scored_later
     from mrc.eval.score import read_run
     from mrc.tracing.metrics import load_events
 
-    scripted([_call("record_plan", steps=["x"]), _call("abstain", reason="no data")])
+    scripted([_plan(["x"]), _call("abstain", reason="no data")])
     (trace,) = scripted.trace_dir.glob("*.jsonl")
     run = read_run(load_events(trace))
     assert run["outcome"] == "abstained" and run["card"]["verdict"] == "CANNOT DETERMINE"
@@ -228,7 +243,7 @@ def test_an_answered_run_is_scored_from_its_answer_stage(scripted):
     from mrc.eval.score import read_run
     from mrc.tracing.metrics import load_events
 
-    scripted([_call("record_plan", steps=["x"]), _call("done_gathering")], answers=[_answer(assumptions=["a"])])
+    scripted([_plan(["x"]), _call("done_gathering")], answers=[_answer(assumptions=["a"])])
     (trace,) = scripted.trace_dir.glob("*.jsonl")
     run = read_run(load_events(trace))  # the agent stage ended "gathered"; the answer stage holds the outcome
     assert run["outcome"] == "answered" and run["card"]["verdict"] == "YES"
@@ -249,3 +264,97 @@ def test_the_answer_step_is_shown_each_calculations_inputs_so_it_can_check_what_
     assert '[calc_1] supply_calc.availability_waterfall\ninputs: {"inbound":[{"po_line_id":"L1","qty":224.9}]}' in text
     assert 'result: {"available": 1588.6}' in text and "warnings: w" in text
     assert "No data-quality signals were detected." in text and "[call_1] erp_sql.get_bom" in text
+
+
+# ---- D27: sources in the plan, only their tools, and gaps sent back through the plan ----
+
+EXCEL = [{"source": "erp_sql", "why": "stock"}, {"source": "excel_files", "why": "the stores sheets"}]
+INSUFFICIENT = json.dumps({"status": "insufficient", "missing": [{"what": "stores-sheet stock for MAT-0200",
+                                                                  "why": "a second source for on hand", "source": "excel_files"}]})
+
+
+def test_a_plan_must_name_real_sources_and_no_data_tool_is_shown_until_one_is_recorded(scripted):
+    result = scripted([_call("record_plan", sources=[{"source": "the_cloud", "why": "x"}], steps=["x"]),
+                       _call("record_plan", steps=["x"]), _plan(["x"]), _call("abstain", reason="x")])
+    assert "'the_cloud' is not a source" in scripted.tool_results[0] and "Name at least one source" in scripted.tool_results[1]
+    assert scripted.tools_shown[0] == scripted.tools_shown[1] == scripted.tools_shown[2]  # nothing but the local tools yet
+    assert not any("__" in name for name in scripted.tools_shown[0])
+    assert result.sources == ["erp_sql"]
+
+
+def test_only_the_planned_sources_tools_and_the_calculator_are_shown_after_the_plan(scripted):
+    scripted([_plan(["x"]), _call("abstain", reason="x")])
+    after = scripted.tools_shown[1]
+    assert "erp_sql__get_stock" in after and any(n.startswith("supply_calc__") for n in after)
+    assert not any(n.startswith(("excel_files__", "doc_store__")) for n in after)
+
+
+def test_a_call_to_a_source_outside_the_plan_is_refused_and_counted_until_the_plan_adds_it(scripted):
+    result = scripted([_plan(["x"]), _call("excel_files__list_workbooks"),
+                       _replan(["x", "y"], sources=EXCEL), _call("excel_files__list_workbooks"), _call("abstain", reason="x")])
+    assert "excel_files is not in your plan" in scripted.tool_results[1] and "update_plan" in scripted.tool_results[1]
+    assert result.out_of_plan == 1 and result.tool_calls == 1  # only the call after the plan added the source ran
+    assert "excel_files__list_workbooks" in scripted.tools_shown[-1] and result.sources == ["erp_sql", "excel_files"]
+
+
+def test_an_insufficient_answer_sends_the_gaps_back_and_only_the_additional_tools_are_called(scripted):
+    result = scripted([_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering"),
+                       _replan(["x", "y"], sources=EXCEL), _call("excel_files__list_workbooks"), _call("done_gathering")],
+                      answers=[INSUFFICIENT, _answer(disclosed=STALE_AND_OLD)])
+    gap_message = scripted.gather_messages[0][-1 - 4]["content"]  # the repair request, before the four turns that followed
+    assert "stores-sheet stock for MAT-0200" in gap_message and "Do not repeat calls already made" in gap_message
+    assert result.outcome == "answered" and result.gap_rounds == 1 and result.tool_calls == 2
+    second = scripted.answer_prompts[1][1]["content"]
+    assert "[call_2] excel_files.list_workbooks" in second and "You reported these gaps before: stores-sheet stock" in second
+    assert "More gathering is allowed" in scripted.answer_prompts[0][1]["content"]
+
+
+def test_revising_the_plan_to_close_a_gap_does_not_use_the_replan_budget(scripted):
+    result = scripted([_plan(["a"]), _replan(["b"]), _replan(["c"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
+                       _call("done_gathering"),
+                       _replan(["d"], sources=EXCEL), _call("excel_files__list_workbooks"), _call("done_gathering")],
+                      answers=[INSUFFICIENT, _answer(disclosed=STALE_AND_OLD)])
+    assert result.outcome == "answered" and result.sources == ["erp_sql", "excel_files"]  # a third revision was allowed
+
+
+def test_gap_rounds_are_bounded_and_the_last_answer_must_use_what_it_has(scripted):
+    loop = [_call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")]
+    result = scripted([_plan(["x"]), *loop, *loop, *loop],
+                      answers=[INSUFFICIENT, INSUFFICIENT, INSUFFICIENT, _answer(confidence="LOW", disclosed=STALE_AND_OLD,
+                                                                                   not_verified=["stores-sheet stock"])])
+    assert result.gap_rounds == 2 and result.outcome == "answered"
+    assert "More gathering is NOT allowed" in scripted.answer_prompts[2][1]["content"]  # the third answer step is told so
+    assert "no more gathering is allowed" in scripted.answer_prompts[3][-1]["content"]  # its insufficient reply was refused
+    assert result.card.not_verified == ["stores-sheet stock"]
+
+
+def test_a_round_that_gathers_nothing_new_cannot_ask_again(scripted):
+    result = scripted([_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering"),
+                       _call("done_gathering")],  # told what is missing, the agent adds nothing
+                      answers=[INSUFFICIENT, _answer(disclosed=STALE_AND_OLD)])
+    assert result.gap_rounds == 1 and result.outcome == "answered"
+    assert "More gathering is NOT allowed" in scripted.answer_prompts[1][1]["content"]
+
+
+def test_the_trace_records_sources_and_gap_rounds_and_the_scorer_reads_them(scripted):
+    from mrc.eval.score import read_run
+    from mrc.tracing.metrics import load_events
+
+    scripted([_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering"),
+              _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
+             answers=[INSUFFICIENT, _answer(disclosed=STALE_AND_OLD)])
+    (trace,) = scripted.trace_dir.glob("*.jsonl")
+    run = read_run(load_events(trace))  # the answer stage that said "insufficient" is not the ending
+    assert run["outcome"] == "answered" and run["sources"] == ["erp_sql"] and run["gap_rounds"] == 1
+
+
+def test_a_refused_calculation_says_which_input_to_fix_and_where_a_derived_figure_comes_from(scripted):
+    scripted([_plan(["x"]), _call("supply_calc__convert_units", qty=123456.0, from_uom="kg", to_uom="g"),
+              _call("abstain", reason="x")])
+    refusal = scripted.tool_results[1]
+    assert "number 123456 (in `qty`)" in refusal and "get it from a supply_calc tool first" in refusal
+
+
+def test_the_answer_prompt_tells_the_model_to_ask_for_more_rather_than_declare_cannot_determine(scripted):
+    scripted([_plan(["x"]), _call("done_gathering")], answers=[_answer()])
+    assert "never a CANNOT DETERMINE" in scripted.answer_prompts[0][0]["content"]

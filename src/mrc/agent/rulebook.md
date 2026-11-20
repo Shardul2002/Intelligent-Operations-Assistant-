@@ -1,4 +1,4 @@
-# Company rulebook (version r-v3)
+# Company rulebook (version r-v4)
 
 Policy for judging material readiness. Not a description of the data (see the data guides) and not a procedure.
 
@@ -23,6 +23,10 @@ Where sources report the same fact, prefer them in this order (first is most tru
   value as current.
 - **Project, BOM and milestone dates:** the system of record.
 A source that is unavailable is skipped: use the next in the order and name the gap.
+
+## Checking sources
+Before relying on one source for a fact, check every other source that holds the same fact. A disagreement
+between sources is a finding to report, not an inconvenience.
 
 ## When a source is stale
 A system record not updated within 7 days of the as-of date, or a physical count older than 30 days, is stale.

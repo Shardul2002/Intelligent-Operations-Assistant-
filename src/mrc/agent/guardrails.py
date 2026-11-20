@@ -55,11 +55,17 @@ def check_calc_args(args: dict[str, Any], seen: Provenance, context: str) -> lis
     problems = []
     for d in dict.fromkeys(_dates_in(args)):
         if d not in dates:
-            problems.append(f"date {d} appears in no tool result")
+            problems.append(f"date {d}{_named(args, d, _dates_in)} appears in no tool result")
     for n in dict.fromkeys(_numbers_in(args)):
         if not _near(n, nums):
-            problems.append(f"number {n:g} appears in no tool result")
+            problems.append(f"number {n:g}{_named(args, n, _numbers_in)} appears in no tool result")
     return problems
+
+
+def _named(args: dict[str, Any], target: Any, extract) -> str:
+    """' (in `daily_rate`)': the argument a refused value was passed in, so the agent knows which input to fix."""
+    names = [k for k, v in args.items() if target in set(extract(v))]
+    return f" (in `{'`, `'.join(names)}`)" if names else ""
 
 
 class SignalBook:

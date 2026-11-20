@@ -2,7 +2,7 @@
 
 Status: **the data guides, rulebook, gathering agent, answer step and guardrails are built (`D20`, `D22`); the scorer exists (`D21`); the difficulty ladder has not been run.** This replaces the first
 draft (fixed stages: gatekeeper, planner, per-source workers, per-question-type calculation recipes), which is kept in
-git at `6138543` and was retired because it put the plan in code. Decisions: `project.md` D18, D19, D22.
+git at `6138543` and was retired because it put the plan in code. Decisions: `project.md` D18, D19, D22; D27 (plan sources, narrowed tools, gap loop) is built, not yet run live.
 
 ## Principle
 
@@ -56,6 +56,57 @@ checks every number and date in that wording (both already built).
 Every run is an append-only trace (`src/mrc/tracing/README.md`): the recorded plan and each revision, every tool call
 with its full result, retries, repairs, guardrail verdicts, tokens and timing. `python -m mrc.tracing show <trace>
 --stage agent` answers "what did it plan, and why did it change"; `--stage answer` shows what the answer step was given and what it decided.
+
+## D27 (built, not yet run live): plan the sources, narrow the tools, close gaps by repair
+
+Before D27 the plan was free text and changed nothing: the agent saw all 20 data tools every turn and could call any of them.
+Live runs showed the cost. On a card meant to test one source the agent opened a second (correct, but unplanned), and
+the tool list is re-sent on every turn. D27 makes the plan do work and adds a loop for missing evidence.
+
+```
+question -> PLAN (sources + why) -> tools of those sources only -> gather -> ANSWER STEP
+                ^                                                         |
+                |                       enough? yes -> composer -> verifier -> card
+                |                                  no  -> "missing" list
+                +------ repair the plan: add only what the gaps need <----+   (bounded rounds)
+```
+
+**1. The plan names its sources.** `record_plan(sources, steps)`: `sources` is a list of `{source, why}`, where `source`
+is a server name the data guides describe (`erp_sql`, `excel_files`, `doc_store`). The agent chooses from the guides;
+the choice is the agent's, each time. `supply_calc` is always available (arithmetic is never optional, FR-C1).
+
+**2. Only the planned tools are exposed.** After `record_plan`, the tool list the model receives is: the local tools,
+`supply_calc`, and the tools of the planned sources. A call to any other tool is refused with a message that says to add the
+source with `update_plan`, giving the reason (backstop; the schema is not even sent). Fewer tools per turn also
+cuts tokens. Adding a source mid-run is an `update_plan`, a traced `replan`, and counts against `max_replans`.
+
+**3. The answer step says whether the evidence is enough.** Besides an answer it may reply `{"status": "insufficient",
+"missing": [{"what": ..., "why": ...}]}` (a fact the question needs that no result contains, a conflict that a
+source it has not read could settle). It judges this in its fresh context, over everything gathered. It is not allowed to guess to fill a gap.
+
+**4. Gaps go back through the plan, not to a new run.** The gaps are appended to the gathering conversation:
+"missing: ... Update your plan to add only what these need." The agent calls `update_plan` (a new source, or more
+calls on an exposed one), calls only the additional tools, and ends with `done_gathering`. Results already gathered
+stay in the run state and are not fetched again. The answer step then runs again on all of it.
+
+**5. Bounded.** `max_gap_rounds` (2, `configs/agent.yaml`) is separate from `max_replans`. When it runs out, the answer step must answer
+with what it has: confidence LOW, the gaps listed under `not_verified`. Total tool calls stay under the same 40.
+
+**Rulebook r-v4 (policy, no tool names).** A "Checking sources" section, one rule: before relying on one source for a fact, check every other source that
+holds the same fact; a disagreement is a finding, not an inconvenience. This pushes the plan towards more sources
+(under-planning is the main risk: card qf2 sql_excel's conflict is visible only in the second source), and the gap loop
+is the net under it.
+
+**Scoring.** The trace records the plan's sources, gap rounds and out-of-plan refusals. Deterministic: a `plan` check (the planned
+sources cover the sources the card's required evidence comes from) and the two counts in the metrics line. A round that
+gathered nothing new cannot ask again, so the answer step must answer then.
+
+**Not part of this.** A per-card `sources:` list that limits the tools for ablations (SQL only / SQL + Excel / all) is a
+separate runner option and is not needed for this loop.
+
+**Failure modes to watch.** Under-planning on a weaker model (mitigated by the rulebook line and the gap loop); the answer
+step declaring "insufficient" when it could simply answer (the bound caps this, and the scorer's behaviour check and rounds
+used will show it); a gap the available sources cannot fill (the agent should say so and stop, not loop).
 
 ## Method
 

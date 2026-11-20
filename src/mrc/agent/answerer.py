@@ -14,7 +14,7 @@ from typing import Any
 from mrc.agent import guardrails, prompts
 from mrc.agent.config import AgentConfig, load_rulebook
 from mrc.agent.llm_json import extract_json
-from mrc.agent.models import Submission
+from mrc.agent.models import Insufficient, Submission
 from mrc.baselines import llm_client
 from mrc.tracing import llm as traced_llm
 from mrc.tracing.tracer import Tracer
@@ -40,20 +40,41 @@ def evidence_text(run: Any) -> str:
     return "\n\n".join(parts)
 
 
-def run(tracer: Tracer, state: Any, question: str, cfg: AgentConfig) -> Submission | None:
-    """The accepted Submission, or None if the model never produced a valid one. A submission that still breaks a
-    guardrail after the allowed repairs is returned with its problems added to state.violations."""
+def _briefing(state: Any, more_allowed: bool) -> str:
+    """Which sources the plan used, what the answer step reported missing before, and whether it may ask for more."""
+    unused = [s for s in state.available if s not in state.sources]
+    lines = [f"Sources used: {', '.join(state.sources) or 'none'}. Sources not used: {', '.join(unused) or 'none'}."]
+    if state.gaps:
+        said = "; ".join(g.what for g in state.gaps[-1])
+        lines.append(f"You reported these gaps before: {said}. More evidence has been gathered since.")
+    lines.append("More gathering is allowed: if a fact the question needs is missing, reply with the insufficient form."
+                 if more_allowed else
+                 "More gathering is NOT allowed: answer with what you have; if a fact is still missing, give confidence LOW and "
+                 "list it in not_verified.")
+    return "\n".join(lines)
+
+
+def run(tracer: Tracer, state: Any, question: str, cfg: AgentConfig, more_allowed: bool = False) -> Submission | Insufficient | None:
+    """The accepted Submission, an Insufficient (only if more gathering is allowed) saying what is missing, or None if the
+    model never produced a valid reply. A submission that still breaks a guardrail after the allowed repairs is returned
+    with its problems added to state.violations."""
     client = llm_client.client()
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": prompts.answer(state.as_of, load_rulebook())},
-        {"role": "user", "content": f"Question: {question}\n\n{evidence_text(state)}"}]
+        {"role": "user", "content": f"Question: {question}\n\n{_briefing(state, more_allowed)}\n\n{evidence_text(state)}"}]
     attempts = cfg.budget.max_repairs + 1
     for attempt in range(1, attempts + 1):
         text = traced_llm.chat(tracer, client, model=llm_client.model(), max_tokens=llm_client.max_tokens(),
                                messages=messages, extra_body=llm_client.extra_body()).choices[0].message.content or ""
         last = attempt == attempts
         try:
-            sub = Submission.model_validate(extract_json(text))
+            data = extract_json(text)
+            if isinstance(data, dict) and data.get("status") == "insufficient":
+                if more_allowed:
+                    return Insufficient.model_validate(data)
+                raise ValueError("no more gathering is allowed: answer with what you have, confidence LOW, and list each "
+                                 "missing fact in not_verified")
+            sub = Submission.model_validate(data)
         except ValueError as exc:  # no JSON, bad JSON, or the wrong shape
             if last:
                 return None

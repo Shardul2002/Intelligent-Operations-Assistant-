@@ -16,6 +16,7 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - calculations  the same expected figures appear in the calculator's own results (for a material-named entry, in that
                 material's results), whatever the card chose to show
 - headline    if the card names `expected.answer_figure` (a key in `expected.numbers`), the headline states that figure
+- plan        the sources the plan named cover the sources `required_evidence` comes from (traces from before D27 have none)
 - evidence    recall of `required_evidence` among what the run actually retrieved
 - disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
 - brevity     headline, reasons and key numbers fit the above-the-fold word budget
@@ -58,20 +59,26 @@ def find_card(scenario_id: str) -> Path:
     raise FileNotFoundError(f"no scenario card named {scenario_id!r} under scenarios/")
 
 
+# the prefix a required_evidence key starts with -> the source a plan has to name to retrieve it
+SOURCE_OF = {"erp": "erp_sql", "excel": "excel_files", "doc_store": "doc_store"}
+
+
 def read_run(events: list[dict[str, Any]]) -> dict[str, Any]:
     """The facts of a run, taken from its trace: outcome, card, tool calls, as_of."""
     start = next((e for e in events if e["event"] == "trace_start"), {})
     # The last stage that recorded an outcome: `answer` for an answered run, `agent` if it clarified, abstained or failed.
-    # An agent stage that only finished gathering (outcome "gathered") is not an ending.
+    # An agent stage that only finished gathering (outcome "gathered"), or an answer stage that sent the agent back for
+    # missing evidence (outcome "insufficient"), is not an ending.
     end = next((e for e in reversed(events) if e["event"] == "stage_end" and e.get("stage") in ("answer", "agent")
-                and isinstance(e.get("detail"), dict) and e["detail"].get("outcome") not in (None, "gathered")), None)
+                and isinstance(e.get("detail"), dict) and e["detail"].get("outcome") not in (None, "gathered", "insufficient")), None)
     detail = (end or {}).get("detail") or {}
     calls = [(e["server"], e["tool"], e.get("args") or {}, (e.get("detail") or {}).get("result", ""))
              for e in events if e["event"] == "tool_call"]
     return {"scenario": start.get("scenario"), "system": start.get("system"), "as_of": start.get("as_of"),
             "outcome": detail.get("outcome") or "incomplete", "card": detail.get("card"),
             "violations": detail.get("violations") or [], "submission": detail.get("submission") or {},
-            "calls": calls}
+            "sources": detail.get("sources"), "gap_rounds": detail.get("gap_rounds") or 0,
+            "out_of_plan": detail.get("out_of_plan") or 0, "calls": calls}
 
 
 # ---- the checks ---------------------------------------------------------------------------------------------------
@@ -250,6 +257,11 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
 
     retrieved = Retrieved(run["calls"])
     required = spec.get("required_evidence") or []
+    needed = {SOURCE_OF[r.split(".")[0]] for r in required if r.split(".")[0] in SOURCE_OF}
+    if run["sources"] is not None and needed:
+        absent = sorted(needed - set(run["sources"]))
+        checks.append(_check("plan", f"sources {sorted(needed)}", sorted(run["sources"]), "pass" if not absent else "fail",
+                             ("not planned: " + ", ".join(absent)) if absent else ""))
     if required:
         missing = [r.split("  #")[0].strip() for r in required if not retrieved.has(r)]
         recall = (len(required) - len(missing)) / len(required)
@@ -278,6 +290,7 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
             "checks": checks, "counts": counts, "score": round((counts["pass"] + 0.5 * counts["partial"]) / scored, 3) if scored else None,
             "metrics": {"duration_s": m["duration_s"], "llm_calls": t["llm_calls"], "tool_calls": t["tool_calls"],
                         "calc_calls": sum(1 for s, *_ in run["calls"] if s == "supply_calc"), "replans": t["replans"],
+                        "gap_rounds": run["gap_rounds"], "out_of_plan": run["out_of_plan"],
                         "repairs": t["repairs"], "prompt_tokens": t["prompt_tokens"], "completion_tokens": t["completion_tokens"]}}
 
 
@@ -302,7 +315,8 @@ def render(result: dict[str, Any]) -> str:
         out.append(line + (f"   [{c['note']}]" if c["note"] else ""))
     m = result["metrics"]
     out.append(f"  tool calls {m['tool_calls']} (calculator {m['calc_calls']}), llm calls {m['llm_calls']}, "
-               f"replans {m['replans']}, repairs {m['repairs']}, {m['prompt_tokens']:,} tokens in, {m['duration_s']}s")
+               f"replans {m['replans']}, gap rounds {m.get('gap_rounds', 0)}, out-of-plan calls {m.get('out_of_plan', 0)}, "
+               f"repairs {m['repairs']}, {m['prompt_tokens']:,} tokens in, {m['duration_s']}s")
     return "\n".join(out)
 
 

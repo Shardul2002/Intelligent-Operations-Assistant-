@@ -41,7 +41,8 @@ def _card(**kw):
     return {**base, **kw}
 
 
-def _score(tmp_path, *, card=_card(), outcome="answered", calls=None, violations=(), disclosed=10, spec=CARD):
+def _score(tmp_path, *, card=_card(), outcome="answered", calls=None, violations=(), disclosed=10, spec=CARD,
+           sources=None):
     spec_path = tmp_path / "card.yaml"
     spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
     with Tracer(tmp_path, question="q", system="b4", scenario="unit", as_of=AS_OF) as t:
@@ -49,7 +50,8 @@ def _score(tmp_path, *, card=_card(), outcome="answered", calls=None, violations
             t.tool_call(server=server, tool=tool, args=args, result=json.dumps(envelope), latency_s=0.0)
         with t.stage("agent") as stage:
             stage.done("done", detail={"outcome": outcome, "card": card if outcome == "answered" else None,
-                                       "violations": list(violations), "submission": {"disclosed": [{}] * disclosed}})
+                                       "violations": list(violations), "submission": {"disclosed": [{}] * disclosed},
+                                       **({"sources": sources} if sources is not None else {})})
     return score_file(t.path, spec_path, write=False), t.path
 
 
@@ -209,3 +211,12 @@ def test_a_range_answer_figure_needs_both_ends_in_the_headline(tmp_path):
     one = _card(verdict="N/A", headline="Cover is about 108.7 days.", key_numbers=keys)
     assert _by_id(_score(tmp_path, card=both, spec=spec)[0])["headline"]["result"] == "pass"
     assert _by_id(_score(tmp_path, card=one, spec=spec)[0])["headline"]["result"] == "fail"
+
+
+def test_the_plan_must_name_the_sources_the_required_evidence_comes_from(tmp_path):
+    spec = {**CARD, "required_evidence": [*CARD["required_evidence"], "excel.stores_stock_STORE-A!Stock (material=MAT-0211)"]}
+    assert "plan" not in _by_id(_score(tmp_path, spec=spec)[0])  # a trace from before D27 records no sources
+    sql_only = _by_id(_score(tmp_path, spec=spec, sources=["erp_sql"])[0])["plan"]
+    assert sql_only["result"] == "fail" and "excel_files" in sql_only["note"]
+    both = _by_id(_score(tmp_path, spec=spec, sources=["erp_sql", "excel_files"])[0])["plan"]
+    assert both["result"] == "pass"
