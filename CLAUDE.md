@@ -42,7 +42,7 @@ Python) is the substitute (`project.md` decision D12):
 
 ```
 python tasks.py setup              # pip install -e .[dev]
-python tasks.py data                # regenerate data/erp_database.db + data/excel/*.xlsx + data/docs/* (deterministic, seed in configs/world.yaml)
+python tasks.py data                # regenerate data/erp_database.db + data/excel/*.xlsx + data/docs/* + data/emails/* + data/chat/* and embed the text sources (deterministic, seed in configs/world.yaml)
 python tasks.py data --seed 7       # same, overriding the configured seed
 python tasks.py test                # pytest tests/
 ```
@@ -53,8 +53,8 @@ Run a single test directly with pytest (works from the venv same as always):
 pytest tests/test_erp_queries.py::test_bom_present -v
 ```
 
-Run an MCP server standalone (stdio transport) for manual poking. The five servers are
-`erp_sql`, `excel_files`, `doc_store`, `emails` and `supply_calc`:
+Run an MCP server standalone (stdio transport) for manual poking. The six servers are
+`erp_sql`, `excel_files`, `doc_store`, `emails`, `chat_notes` and `supply_calc`:
 
 ```
 python -m mrc.mcp_servers.erp_sql.server
@@ -133,7 +133,7 @@ interface; a guarded free-form SQL tool is an explicit P2 stretch goal, not the 
 
 ### Data generator mirrors the MCP servers it feeds
 
-`src/mrc/datagen/generate_erp.py`, `generate_excel.py` and `generate_docs.py` are seeded
+`src/mrc/datagen/generate_erp.py`, `generate_excel.py`, `generate_docs.py` (contracts; `generate_docs_more.py` adds supplier agreements, the approved supplier list, specifications, the expedite procedure and hold notices), `generate_emails.py` and `generate_chat.py` are seeded
 (`configs/world.yaml`'s `seed`/`as_of`) and deterministic - same seed always produces the
 same *content* (the SQLite data identically; the xlsx/docx/pdf files differ only in
 embedded timestamps), which is what lets scenario cards hand-compute ground truth once and
@@ -154,7 +154,8 @@ to what the system is supposed to deduce from evidence.
 `src/mrc/retrieval/hybrid.py` is a small BM25 + vector (fastembed, local ONNX) retriever with reciprocal rank fusion, for text
 sources only; SQL and Excel are never vectorised. `doc_store.search_docs` uses it when `MRC_DOC_SEARCH=hybrid` (default keyword). B3
 is B2 with that one switch: `--baseline b3`. `python -m mrc.retrieval.demo "<query>"` shows the rankers side by side. The first
-run downloads the model into `data/cache/models`.
+run downloads the model into `data/cache/models`. `python tasks.py data` ends by embedding every text (`python -m mrc.retrieval.warm`;
+a failure there is reported but does not fail the build); the cache is one vector per text in `data/cache/passages.npz`.
 
 ### Baselines and the swappable LLM provider
 
@@ -220,8 +221,8 @@ existing cards for the computation each one did. **Quote `"YES"`/`"NO"` in scena
 card YAML** - unquoted, YAML 1.1 parses them as booleans, silently corrupting the
 expected verdict. Quantity questions (e.g. penalty exposure) use `verdict: "N/A"` and are
 scored on the numbers. Cards now span sources: `*_sql_only_*`, `*_sql_excel_*`,
-`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises. The set is 13 cards (dev 7, val 3,
-holdout 3): tune on dev and val, report on holdout, and do not look at holdout failures to tune (`compare` shows holdout
+`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises. The set is 16 cards (dev 8, val 4,
+holdout 4): tune on dev and val, report on holdout, and do not look at holdout failures to tune (`compare` shows holdout
 only in aggregate). Adversarial cards set `abstain_expected` (an answer with verdict CANNOT DETERMINE also counts) or
 `clarify_expected` and are scored on behaviour alone. `tests/test_scenario_cards.py` recomputes the cards' key figures
 from the generated data, so regenerating data with a different seed makes those tests (and the cards) stale. D30 plants two

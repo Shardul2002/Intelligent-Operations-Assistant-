@@ -118,3 +118,46 @@ def test_the_po4001_card_matches_the_erp_and_the_planted_mail(db):
     assert firm == block["real_date"] and (date.fromisoformat(firm) - date.fromisoformat(erp[0])).days == block["slip_days"]
     # nothing else rests on it: the material is on no BOM line
     assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE material_id=?", (block["material"],)).fetchone()[0] == 0
+
+
+def test_the_ss_fastener_card_matches_the_data_and_the_latest_chat_hold(db):
+    from mrc.mcp_servers.chat_notes import queries as chat
+
+    card = _load(next(p for p in CARDS if p.stem == "qf3_ss_fastener_shared_sql_chat_01"))["expected"]["numbers"]
+    block = next(b for b in card if "material" in b)
+    rows = db.execute("SELECT store_id, qty_on_hand, qty_quality_hold FROM stock WHERE material_id=?", (block["material"],)).fetchall()
+    required = sum(r[0] for r in db.execute("SELECT qty_required FROM bom_lines WHERE material_id=?", (block["material"],)))
+    held = [[x["value"] for x in m["mentioned_quantities"]] for m in chat.get_chat_thread("CHT-T001")["rows"] if m["mentioned_quantities"]]
+    latest_hold_store_a = held[-1][0]  # the latest note: what QA still holds at STORE-A
+    erp_holds_elsewhere = sum(r[2] for r in rows if r[0] != "STORE-A")
+    assert round(required, 1) == block["required"]
+    assert round(sum(r[1] for r in rows) - latest_hold_store_a - erp_holds_elsewhere, 1) == block["usable_now"]
+    wrong = [b["superseded_wrong_answer"]["usable_now"] for b in card if "superseded_wrong_answer" in b]
+    assert wrong == [round(block["usable_now"] - 50.0, 1), round(block["usable_now"] - 250.0 + latest_hold_store_a, 1)]
+
+
+def test_the_moq_card_matches_the_governing_clause_and_the_stale_mail(db):
+    from mrc.mcp_servers.doc_store import queries as docs
+    from mrc.mcp_servers.emails import queries as emails
+
+    block = _load(next(p for p in CARDS if p.stem == "qf4_moq_cable_gland_docs_emails_01"))["expected"]["numbers"][0]
+    governing = docs.get_clauses(block["agreement"], clause="2.1", governing_only=True)["rows"][0]
+    assert governing["version"] == 2 and f"{block['moq_units']} units" in governing["text"]
+    assert db.execute("SELECT name FROM suppliers WHERE supplier_id=?", (block["supplier"],)).fetchone()[0] == "Bharat Alloys"
+    assert any("MOQ for this item is 500" in m["body"] for h in emails.search_emails("MOQ cable gland")["rows"]
+               for m in emails.get_thread(h["thread_id"])["rows"])
+
+
+def test_the_substitute_card_matches_the_data_and_the_specification(db):
+    from mrc.mcp_servers.doc_store import queries as docs
+
+    nums = {b["material"]: b for b in _load(next(p for p in CARDS if p.stem == "qf6_cable_gland_substitute_sql_docs_01"))["expected"]["numbers"]}
+    short = nums["MAT-0204"]
+    assert _required(db, "MAT-0204", "PRJ-1002") == short["required"] and _usable(db, "MAT-0204", "PRJ-1002") == short["usable_now"]
+    assert round(short["required"] - short["usable_now"] - _inbound(db, "MAT-0204", "2026-11-03"), 1) == short["shortfall"]
+    assert _usable(db, "MAT-0214", "PRJ-1002") == nums["MAT-0214"]["substitute_usable"]
+    assert _usable(db, "MAT-0224", "PRJ-1002") == nums["MAT-0224"]["conditional_substitute_usable"]
+    for sub in ("MAT-0214", "MAT-0224"):  # free stock: on no BOM and no open PO
+        assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE material_id=?", (sub,)).fetchone()[0] == 0
+    spec = {r["clause"]: r["text"] for r in docs.get_clauses("SPEC-MAT-0204", governing_only=True)["rows"]}
+    assert "MAT-0214" in spec["3.1"] and "no restriction" in spec["3.1"] and "MAT-0224" in spec["3.2"] and "sealing washer" in spec["3.2"]

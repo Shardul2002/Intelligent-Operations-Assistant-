@@ -67,7 +67,7 @@ def find_card(scenario_id: str) -> Path:
 
 
 # the prefix a required_evidence key starts with -> the source a plan has to name to retrieve it
-SOURCE_OF = {"erp": "erp_sql", "excel": "excel_files", "doc_store": "doc_store", "email": "emails"}
+SOURCE_OF = {"erp": "erp_sql", "excel": "excel_files", "doc_store": "doc_store", "email": "emails", "chat": "chat_notes"}
 
 
 FREE_TEXT_SYSTEMS = ("b1", "b2", "b3")

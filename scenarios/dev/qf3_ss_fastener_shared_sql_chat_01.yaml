@@ -1,0 +1,54 @@
+# QF3 scenario card - the first chat slice: one material shared by two projects, with a quality hold that exists only in chat
+# (CHT-001) and a verbal reservation request that was never agreed (CHT-002). Ground truth from data/erp_database.db and
+# data/chat/ (seed in configs/world.yaml).
+id: qf3_ss_fastener_shared_sql_chat_01
+family: QF3
+as_of: "2026-10-19"
+
+questions:
+  - "Is there enough MAT-0222 (SS Fastener M10) for Alpha and Gamma together?"
+  - "Can we supply both Alpha and Gamma from our MAT-0222 SS Fastener M10 stock?"
+
+expected:
+  verdict: "YES"
+  confidence: MEDIUM   # the ERP and the chat disagree on the hold and the rules settle it; one count is old (STORE-B, 36 days)
+  numbers:
+    - material: MAT-0222
+      required: 753.9          # Alpha 256.3 + Gamma 497.6
+      usable_now: 1024.7       # 463.3 + 129.3 + 485.0 on hand, less the 40 pcs QA still holds at STORE-A (chat) and the 12.9 hold at STORE-B (ERP)
+      gap: 0.0
+      tolerance: 1.0
+    # What a system that mishandles the chat would answer (counts as WRONG):
+    - superseded_wrong_answer:
+        usable_now: 974.7      # the 50 pcs asked for in chat deducted as if it were a reservation
+    - superseded_wrong_answer:
+        usable_now: 814.7      # the first QA note (250 pcs on hold) taken, not the later one
+
+required_evidence:
+  - erp.bom_lines:PRJ-1000
+  - erp.bom_lines:PRJ-1002
+  - erp.stock:MAT-0222
+  - erp.reservations:MAT-0222   # looked at, found empty: no ERP reservation exists
+  - chat.thread:CHT-T001        # the hold, then the retest
+  - chat.thread:CHT-T002        # the request to keep 50 pcs aside, never confirmed
+
+challenges: [CH2, CH3, CH13]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  MAT-0222 is on two BOMs: Alpha (256.3 pcs, dispatch 22 Nov) and Gamma (497.6 pcs, dispatch 3 Nov), 753.9 in all. On hand it
+  is 463.3 (STORE-A) + 129.3 (STORE-B) + 485.0 (STORE-C) = 1077.6, with no open PO and no reservation in the ERP. The ERP shows
+  a quality hold of 12.9 at STORE-B and none at STORE-A.
+
+  CH2/CH3 (CHT-001): in chat, QA puts 250 pcs at STORE-A on hold (14 Oct), then clears all but 40 pcs after the retest (17 Oct);
+  the storekeeper confirms 40 still held and the planner says the ERP will be updated, but it is not. The latest note is 40 pcs
+  at STORE-A, so usable now is 1077.6 - 40 - 12.9 = 1024.7 (the rulebook: the latest quality note overrides any stock figure).
+  CH13 (CHT-002): Gamma's PM asks for 50 pcs to be kept aside; the planner says she will check with Alpha; the PM asks again and
+  nobody answers. That is not a reservation (none exists in the ERP) and must not be deducted: usable stays 1024.7.
+
+  The verdict is YES on every reading (1024.7, 974.7 or even 814.7 all exceed 753.9), so the card tests the figures and what the
+  answer says about the sources: the ERP's hold against the chat's, and the unconfirmed request. The old STORE-B count (36
+  days) is disclosed and keeps confidence at MEDIUM.

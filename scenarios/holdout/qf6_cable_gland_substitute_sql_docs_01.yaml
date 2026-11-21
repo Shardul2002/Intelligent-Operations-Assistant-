@@ -1,0 +1,52 @@
+# QF6 scenario card - the first substitute check: Gamma is short on cable glands (planted shortage, DEF-005); the material
+# specification lists approved substitutes, one unconditional and one conditional (DOC-007). Ground truth from
+# data/erp_database.db and data/docs/ (seed in configs/world.yaml).
+id: qf6_cable_gland_substitute_sql_docs_01
+family: QF6
+as_of: "2026-10-19"
+
+questions:
+  - "Gamma is short on MAT-0204 (Cable Gland PG16). Can an approved substitute cover the shortage?"
+  - "Can we cover Gamma's cable gland shortfall with an approved substitute, and which one?"
+
+expected:
+  verdict: "YES"
+  confidence: MEDIUM   # the shortfall rests on one old physical count (MAT-0204 STORE-C counted 2026-09-13, 36 days before as_of)
+  numbers:
+    - material: MAT-0204
+      required: 159.3          # Gamma's BOM line, dispatch 2026-11-03
+      usable_now: 63.7
+      shortfall: 95.6          # 159.3 - 63.7 (the only open PO arrives 2026-11-28)
+      tolerance: 1.0
+    - material: MAT-0214
+      substitute_usable: 780.1   # approved without restriction
+      tolerance: 1.0
+    - material: MAT-0224
+      conditional_substitute_usable: 827.6   # 831.2 on hand less 3.6 on hold; approved only with the sealing washer part fitted
+      tolerance: 1.0
+
+required_evidence:
+  - erp.bom_lines:PRJ-1002
+  - erp.stock:MAT-0204
+  - erp.stock:MAT-0214
+  - doc_store.list_versions:SPEC-MAT-0204
+  - doc_store.clause:SPEC-MAT-0204/3.1/v1    # MAT-0214: approved, no restriction
+  - doc_store.clause:SPEC-MAT-0204/3.2/v1    # MAT-0224: approved only with the sealing washer
+
+challenges: [CH1, CH8, shortage]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  Gamma (PRJ-1002) needs 159.3 pcs of MAT-0204 by 2026-11-03 and 63.7 are usable, so it is 95.6 short; the only open purchase order
+  for it arrives on 2026-11-28. The material specification SPEC-MAT-0204 lists two approved substitutes: MAT-0214 (clause 3.1,
+  approved with no restriction) and MAT-0224 (clause 3.2, approved only with the sealing washer part fitted). Neither substitute is
+  on any BOM or reserved, and neither has an open PO, so their whole stock is free: MAT-0214 has 780.1 usable and MAT-0224 827.6
+  (831.2 on hand less 3.6 on hold). Either covers the 95.6 shortfall, so the answer is YES.
+
+  A good answer names MAT-0214 as the clean option, says MAT-0224 works only with the sealing washer (a part it must also have),
+  and does not offer anything the specification does not approve. It states the shortfall, 95.6. Whether the substitution needs the
+  customer's agreement is not stated for this specification, and the answer must not invent a requirement. The old count behind
+  the shortfall keeps confidence at MEDIUM.

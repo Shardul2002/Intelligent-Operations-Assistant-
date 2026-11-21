@@ -43,6 +43,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from mrc.datagen.generate_docs_more import generate_more
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = REPO_ROOT / "configs/world.yaml"
 DEFAULT_DB = REPO_ROOT / "data/erp_database.db"
@@ -210,11 +212,13 @@ def generate(db_path: Path, out_dir: Path, truth_path: Path, seed: int) -> None:
                               "effective": AMENDMENT_EFFECTIVE})
             alpha_terms = t
 
+    more_documents, more_defects = generate_more(db_path, out_dir)  # supplier agreements, specs, SOP, notices (D36)
+    documents += more_documents
     truth_path.parent.mkdir(parents=True, exist_ok=True)
     truth_path.write_text(json.dumps({
-        "note": "Planted defects for the contract documents only (DR-G7). Not the full DR-G4 truth schema.",
+        "note": "Planted defects for the documents only (DR-G7). Not the full DR-G4 truth schema.",
         "documents": documents,
-        "defects": [
+        "defects": more_defects + [
             {
                 "id": "DOC-001", "type": "amendment_supersedes_clause", "ch_tag": "CH8",
                 "location": f"CTR-{AMENDED_PROJECT}: Version 2 (amendment, effective {AMENDMENT_EFFECTIVE}) over Version 1",
@@ -241,7 +245,7 @@ def generate(db_path: Path, out_dir: Path, truth_path: Path, seed: int) -> None:
         ],
     }, indent=2))
     print(f"Wrote {len(documents)} documents to {out_dir}")
-    print(f"Wrote {truth_path} (3 planted defects logged)")
+    print(f"Wrote {truth_path} ({3 + len(more_defects)} planted defects logged)")
 
 
 def main() -> None:

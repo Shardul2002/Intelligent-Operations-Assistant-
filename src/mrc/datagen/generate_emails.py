@@ -131,6 +131,7 @@ class Builder:
 class Thread:
     def __init__(self, b: Builder, thread_id: str, subject: str, line: Line) -> None:
         self.b, self.line = b, line
+        self.last: datetime | None = None  # a reply is never sent before the message before it
         self.data: dict[str, Any] = {"thread_id": thread_id, "subject": subject, "messages": []}
 
     def say(self, days_before: int, who: str, body: str, *, supplier_name: str | None = None, hour: int | None = None,
@@ -139,6 +140,9 @@ class Thread:
         n = len(self.data["messages"]) + 1
         sent = datetime.combine(self.b.as_of - timedelta(days=days_before), datetime.min.time()) + timedelta(
             hours=hour if hour is not None else self.b.rng.randint(8, 17), minutes=self.b.rng.randint(0, 59))
+        if self.last is not None and sent <= self.last:
+            sent = self.last + timedelta(minutes=self.b.rng.randint(5, 90))
+        self.last = sent
         them = (supplier_name or self.line.name(), self.line.addr())
         sender, receiver = ((US_NAME, US_ADDR), them) if who == "us" else (them, (US_NAME, US_ADDR))
         prefix = "" if n == 1 else "RE: "

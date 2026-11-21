@@ -114,7 +114,8 @@ def test_search_ranks_by_matching_words_and_prefers_newer_version():
 
 def test_search_across_contracts_and_misses():
     res = queries.search_docs("force majeure")
-    assert {r["contract_id"] for r in res["rows"]} == {"CTR-PRJ-1000", "CTR-PRJ-1001", "CTR-PRJ-1002", "CTR-PRJ-1003"}
+    best = {r["contract_id"] for r in res["rows"] if r["score"] == res["rows"][0]["score"]}  # "force" alone also matches "in force"
+    assert best == {"CTR-PRJ-1000", "CTR-PRJ-1001", "CTR-PRJ-1002", "CTR-PRJ-1003"}
     assert queries.search_docs("zzzzqqq")["error"]["code"] == "empty"
     assert queries.search_docs("a !")["error"]["code"] == "empty"
 

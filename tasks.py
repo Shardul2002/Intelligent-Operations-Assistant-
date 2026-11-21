@@ -32,6 +32,12 @@ def data(seed: int | None) -> None:
     subprocess.run([sys.executable, "-m", "mrc.datagen.generate_docs", "--config", "configs/world.yaml"], check=True)
     # Supplier emails quote PO lines, quantities and promised dates from the same DB, so they run after it too.
     subprocess.run([sys.executable, "-m", "mrc.datagen.generate_emails", "--config", "configs/world.yaml"], check=True)
+    # Internal chat and minutes also quote ERP facts (stock rows, milestone dates, PO dates), so they run after it as well.
+    subprocess.run([sys.executable, "-m", "mrc.datagen.generate_chat", "--config", "configs/world.yaml"], check=True)
+    # Embed the text sources for hybrid search. Not required for the data itself (keyword search needs no embeddings), so a
+    # failure here (no network for the model download, for example) is reported and the build carries on.
+    if subprocess.run([sys.executable, "-m", "mrc.retrieval.warm"]).returncode != 0:
+        print("note: embeddings were not warmed; hybrid search will embed on first use (python -m mrc.retrieval.warm retries)")
 
 
 def test() -> None:

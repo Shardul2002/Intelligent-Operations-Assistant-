@@ -24,10 +24,11 @@ def guide() -> str:
 
 @mcp.tool()
 def list_versions(contract_id: str) -> dict[str, Any]:
-    """Versions of a customer contract (original and amendments) with effective dates, which clauses
-    each amendment supersedes, and whether it is in force or pending. contract_id like 'CTR-PRJ-1000'
-    (a project id 'PRJ-1000' also works). Call this FIRST for any contract question: the original
-    document alone may be out of date."""
+    """Versions of a document (original, amendments, releases) with effective dates, which clauses each later
+    version supersedes, and whether it is in force or pending. contract_id is the document's id: 'CTR-PRJ-1000'
+    (customer contract), 'AGR-SUP-1004' (supplier agreement), 'SPEC-MAT-0204' (material specification), 'SOP-EXP-001',
+    'ASL-0001' (approved supplier list), 'QHN-0001' (quality hold notice); a project, supplier or material id ('PRJ-1000',
+    'SUP-1004', 'MAT-0204') also works. Look here before relying on a document: the original alone may be out of date."""
     return queries.list_versions(contract_id)
 
 
@@ -35,14 +36,16 @@ def list_versions(contract_id: str) -> dict[str, Any]:
 def get_clauses(
     contract_id: str, clause: str | None = None, version: int | None = None, governing_only: bool = False,
 ) -> dict[str, Any]:
-    """Clause text for a contract, each with version, effective date, page, section and a status
-    (governing, superseded_by_vN, pending). Filter by clause number ('4.2') or version. By default
-    superseded text is included so you can cite both; set governing_only=True for what applies now.
-    Use for dispatch dates, penalty rates and caps, and conditions such as force majeure notice."""
+    """Clause text for a document (any id list_versions accepts), each with its type, version, effective date, page,
+    section and a status (governing, superseded_by_vN, pending). Filter by clause number ('4.2') or version. By default
+    superseded text is included so you can cite both; set governing_only=True for what applies now. Use for dispatch
+    dates, penalty rates and caps, supplier minimum order quantities and expedite terms, approved substitutes, who may
+    approve an expedite fee, and the current quantity on a quality hold."""
     return queries.get_clauses(contract_id, clause, version, governing_only)
 
 
-_SEARCH_TAIL = (" Use when you don't know which clause covers something (e.g. 'force majeure notice'). Results are "
+_SEARCH_TAIL = (" Use when you don't know which document or clause covers something (e.g. 'force majeure notice', "
+                "'minimum order quantity', 'approved substitute'). Results are "
                 "snippets: follow up with get_clauses for full text. Not for numbers you can get from erp_sql.")
 _SEARCH_DESCRIPTION = (
     "Search contract clauses by meaning and by exact words together (a clause that says 'penalty' is found by 'late "

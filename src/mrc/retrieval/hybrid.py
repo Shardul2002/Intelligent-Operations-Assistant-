@@ -64,12 +64,14 @@ class Embedder(Protocol):
 
 
 class FastEmbedder:
-    """The real embedder. Vectors are normalised, so a dot product is the cosine. Passage vectors are cached on disk
-    (keyed by the model and the exact texts), so a server restart does not re-embed the corpus."""
+    """The real embedder. Vectors are normalised, so a dot product is the cosine. Passage vectors are cached on disk, one
+    per text (keyed by the model and the text itself), so a restart does not re-embed anything and a search over a subset of
+    a corpus (one contract, one PO, one channel) uses the vectors of the whole corpus."""
 
     def __init__(self, model_name: str = MODEL_NAME) -> None:
         self.model_name = model_name
         self._model = None
+        self._cache: dict[str, np.ndarray] | None = None
 
     def _load(self):
         if self._model is None:
@@ -86,18 +88,35 @@ class FastEmbedder:
     def _normalise(m: np.ndarray) -> np.ndarray:
         return m / np.maximum(np.linalg.norm(m, axis=-1, keepdims=True), 1e-12)
 
+    def _key(self, text: str) -> str:
+        return "t" + hashlib.sha1((self.model_name + "\x00" + text).encode("utf-8")).hexdigest()[:24]
+
+    def _cache_path(self) -> Path:
+        return CACHE_DIR / "passages.npz"
+
+    def _load_cache(self) -> dict[str, np.ndarray]:
+        if self._cache is None:
+            path = self._cache_path()
+            try:
+                with np.load(path) as stored:
+                    self._cache = {k: stored[k] for k in stored.files}
+            except (OSError, ValueError):
+                self._cache = {}
+        return self._cache
+
     def passages(self, texts: list[str]) -> np.ndarray:
-        key = hashlib.sha1((self.model_name + "\x00" + "\x00".join(texts)).encode("utf-8")).hexdigest()[:16]
-        cached = CACHE_DIR / f"passages-{key}.npy"
-        if cached.exists():
-            return np.load(cached)
-        vectors = self._normalise(np.array(list(self._load().passage_embed(texts)), dtype=np.float32))
-        try:
-            CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            np.save(cached, vectors)
-        except OSError:  # a read-only checkout still works, just without the cache
-            pass
-        return vectors
+        cache = self._load_cache()
+        keys = [self._key(t) for t in texts]
+        missing = {k: t for k, t in zip(keys, texts) if k not in cache}
+        if missing:
+            vectors = self._normalise(np.array(list(self._load().passage_embed(list(missing.values()))), dtype=np.float32))
+            cache.update(dict(zip(missing, vectors)))
+            try:
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                np.savez(self._cache_path(), **cache)
+            except OSError:  # a read-only checkout still works, just without the cache
+                pass
+        return np.array([cache[k] for k in keys], dtype=np.float32).reshape(len(keys), -1)
 
     def query(self, text: str) -> np.ndarray:
         return self._normalise(np.array(list(self._load().query_embed([text])), dtype=np.float32))[0]

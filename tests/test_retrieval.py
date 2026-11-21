@@ -97,5 +97,46 @@ def test_b3_is_b2_with_doc_search_switched_to_hybrid():
 
     assert b3_hybrid_rag.SERVERS["doc_store"].env["MRC_DOC_SEARCH"] == "hybrid"
     assert b3_hybrid_rag.SERVERS["emails"].env["MRC_DOC_SEARCH"] == "hybrid"
+    assert b3_hybrid_rag.SERVERS["chat_notes"].env["MRC_DOC_SEARCH"] == "hybrid"
     assert "MRC_DOC_SEARCH" not in (b2_single_agent.SERVERS["doc_store"].env or {})
     assert set(b3_hybrid_rag.SERVERS) == set(b2_single_agent.SERVERS) and b3_hybrid_rag.PROMPT_VERSION == b2_single_agent.PROMPT_VERSION
+
+
+class _StubModel:
+    """Stands in for the fastembed model: records what it was asked to embed."""
+
+    def __init__(self):
+        self.calls = []
+
+    def passage_embed(self, texts):
+        self.calls.append(list(texts))
+        for t in texts:
+            yield np.array([float(len(t)), 1.0, 0.0], dtype=np.float32)
+
+
+def test_the_embedding_cache_is_per_text_so_a_subset_or_a_restart_embeds_nothing_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr(hybrid, "CACHE_DIR", tmp_path)
+    first = hybrid.FastEmbedder()
+    first._model = stub = _StubModel()
+    a = first.passages(["alpha", "beta"])
+    first.passages(["beta", "gamma"])  # only the new text is embedded
+    assert stub.calls == [["alpha", "beta"], ["gamma"]]
+    assert np.allclose(np.linalg.norm(a, axis=1), 1.0)  # normalised, order kept
+    again = hybrid.FastEmbedder()  # a new process: the vectors come from the file
+    again._model = stub2 = _StubModel()
+    b = again.passages(["gamma", "alpha"])
+    assert stub2.calls == [] and b.shape == (2, 3) and np.allclose(b[1], a[0])
+
+
+def test_every_text_source_names_the_texts_it_indexes_and_the_warm_up_embeds_them_all(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    if not (Path(__file__).resolve().parents[1] / "data/chat").exists():
+        pytest.skip("run `python tasks.py data` first")
+    from mrc.retrieval import warm
+
+    monkeypatch.setattr(hybrid, "CACHE_DIR", tmp_path)
+    texts = warm.collect()
+    assert set(texts) == {"doc_store", "emails", "chat_notes"} and all(len(v) > 0 for v in texts.values())
+    assert len(texts["emails"]) == 42 and len(texts["chat_notes"]) == 29  # 42 messages; 25 messages + 4 minute-sets
+    assert warm.run(FakeEmbedder()) == {k: len(v) for k, v in texts.items()}

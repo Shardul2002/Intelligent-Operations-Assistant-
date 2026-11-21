@@ -41,10 +41,15 @@ SNIPPET_CHARS = 240
 TABLE_CELL_MAX_CHARS = 12  # a short body line in a PDF clause is probably a table cell
 
 _HEADER_FIELDS = {
-    "contract no": "contract_id", "document": "document", "version": "version",
+    "contract no": "contract_id", "document no": "contract_id", "document": "document", "version": "version",
     "effective date": "effective_date", "supersedes": "supersedes",
 }
-_HEADER_RE = re.compile(r"^(Contract No|Document|Version|Effective date|Supersedes):\s*(.+)$", re.I)
+_HEADER_RE = re.compile(r"^(Contract No|Document No|Document|Version|Effective date|Supersedes):\s*(.+)$", re.I)
+# every document belongs to a series with an id (the field is still called contract_id): its prefix says what kind it is
+DOC_TYPES = {"CTR": "customer contract", "AGR": "supplier agreement", "ASL": "approved supplier list",
+             "SPEC": "material specification", "SOP": "procedure", "QHN": "quality hold notice"}
+# a project, supplier or material id given instead of the document id finds that entity's document series
+_ID_PREFIX = {"PRJ-": "CTR-", "SUP-": "AGR-", "MAT-": "SPEC-"}
 # A clause starts with its number then a capital letter. A PDF line wrap can leave "4.1 of Version 1."
 # at the start of a line; the lowercase word (and a repeated number) mark it as a continuation.
 _CLAUSE_RE = re.compile(r"^(\d+\.\d+)\s+([A-Z].*)$")
@@ -149,7 +154,14 @@ def _load_all() -> list[dict[str, Any]]:
 
 def _contract_id(ref: str) -> str:
     ref = ref.strip()
-    return "CTR-" + ref if ref.upper().startswith("PRJ-") else ref
+    for entity, series in _ID_PREFIX.items():
+        if ref.upper().startswith(entity):
+            return series + ref
+    return ref
+
+
+def _doc_type(doc_id: str) -> str:
+    return DOC_TYPES.get(doc_id.split("-")[0].upper(), "document")
 
 
 def _versions(contract_id: str) -> list[dict[str, Any]]:
@@ -178,7 +190,7 @@ def _annotate(docs: list[dict[str, Any]], as_of: str) -> list[str]:
 
 def _row(d: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
     return {
-        "contract_id": d["contract_id"], "document": d["document"], "version": d["version"],
+        "contract_id": d["contract_id"], "doc_type": _doc_type(d["contract_id"]), "document": d["document"], "version": d["version"],
         "effective_date": d["effective_date"], "file": d["file"], "clause": c["clause"],
         "section": c["section"], "page": c["page"], "status": c["status"], "text": c["text"],
         "contains_table_text": c["contains_table_text"],
@@ -198,7 +210,7 @@ def list_versions(contract_id: str) -> dict[str, Any]:
         return _error("not_found", f"no documents for contract '{contract_id}'")
     warnings = _annotate(docs, _as_of())
     rows = [{
-        "contract_id": d["contract_id"], "document": d["document"], "version": d["version"],
+        "contract_id": d["contract_id"], "doc_type": _doc_type(d["contract_id"]), "document": d["document"], "version": d["version"],
         "effective_date": d["effective_date"], "status": d["status"], "file": d["file"], "format": d["format"],
         "pages": len(d["pages"]) or None, "supersedes_version": d["supersedes_version"],
         "supersedes_clauses": d["supersedes_clauses"],
@@ -230,12 +242,22 @@ def search_mode() -> str:
     return "hybrid" if os.environ.get(SEARCH_MODE_ENV, "keyword").lower() == "hybrid" else "keyword"
 
 
+def _index_entries(docs: list[dict[str, Any]]) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[str]]:
+    """The clauses of `docs` and the text each is indexed by (the contract and clause number help exact-word search)."""
+    entries = [(d, c) for d in docs for c in d["clauses"]]
+    return entries, [f"{d['contract_id']} version {d['version']} clause {c['clause']} {c['section']}: {c['text']}" for d, c in entries]
+
+
+def index_texts() -> list[str]:
+    """Every text the hybrid search indexes, for warming the embedding cache."""
+    return _index_entries(_load_all())[1]
+
+
 def _search_hybrid(query: str, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Clauses ranked by BM25 and vector search together (reciprocal rank fusion). Each row says which rankers found it."""
     from mrc.retrieval.hybrid import HybridIndex
 
-    entries = [(d, c) for d in docs for c in d["clauses"]]
-    texts = [f"{d['contract_id']} version {d['version']} clause {c['clause']} {c['section']}: {c['text']}" for d, c in entries]
+    entries, texts = _index_entries(docs)
     rows = []
     for hit in HybridIndex(texts).search(query, k=min(MAX_ROWS, 10)):
         d, c = entries[hit.index]

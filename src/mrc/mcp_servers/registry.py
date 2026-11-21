@@ -16,6 +16,7 @@ SERVERS: dict[str, StdioServerParameters] = {
     "supply_calc": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.supply_calc.server"], env=_ENV),
     "doc_store": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.doc_store.server"], env=_ENV),
     "emails": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.emails.server"], env=_ENV),
+    "chat_notes": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.chat_notes.server"], env=_ENV),
 }
 
 

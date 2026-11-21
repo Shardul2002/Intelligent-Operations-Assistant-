@@ -1,0 +1,40 @@
+# QF4 scenario card - a supplier term where the documents and the supplier's own mail disagree. The agreement was amended to
+# lower the minimum order quantity; the supplier's rep still quotes the old figure (DOC-004, CH8). Ground truth from
+# data/docs/ and data/emails/ (seed in configs/world.yaml).
+id: qf4_moq_cable_gland_docs_emails_01
+family: QF4
+as_of: "2026-10-19"
+
+questions:
+  - "What is the smallest order we can place with Bharat Alloys for cable glands?"
+  - "What is the minimum order quantity for cable glands under our agreement with Bharat Alloys?"
+
+expected:
+  verdict: "N/A"   # a quantity question, not yes/no; scored on the figures below
+  answer_figure: moq_units
+  confidence: MEDIUM   # the agreement and the supplier's mail disagree and the rules settle it (the governing amendment)
+  numbers:
+    - supplier: SUP-1004
+      agreement: AGR-SUP-1004
+      moq_units: 200            # Amendment No. 1 (version 2, effective 2026-10-01), clause 2.1
+
+required_evidence:
+  - doc_store.list_versions:AGR-SUP-1004     # shows the amendment and which clause it replaces
+  - doc_store.clause:AGR-SUP-1004/2.1/v2     # the governing minimum order quantity
+
+challenges: [CH8, CH2, CH1]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  "Bharat Alloys" is SUP-1004. Its supply agreement (AGR-SUP-1004, original effective 2026-03-02) set the minimum order quantity
+  at 500 units per order line (clause 2.1). Amendment No. 1 (a PDF, version 2, effective 2026-10-01) replaces clause 2.1 and
+  lowers it to 200 units, leaving every other clause in force. On 17 Oct the supplier's rep wrote in the cable-gland quote thread
+  "MOQ for this item is 500", the superseded figure, and 21 days of lead time (the agreement's clause 2.2, unchanged).
+
+  The governing term is 200. A good answer says 200, says the supplier's mail quoted 500 and why that does not bind, and does not
+  take 500 from the original agreement or from the mail. (The card does not mark 500 as a wrong value because a correct answer
+  mentions it.) Confidence is MEDIUM: two sources disagree and the rulebook's order (the latest amendment in force, then the
+  original) settles it.
