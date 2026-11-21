@@ -42,11 +42,17 @@ def get_clauses(
     return queries.get_clauses(contract_id, clause, version, governing_only)
 
 
-@mcp.tool()
+_SEARCH_TAIL = (" Use when you don't know which clause covers something (e.g. 'force majeure notice'). Results are "
+                "snippets: follow up with get_clauses for full text. Not for numbers you can get from erp_sql.")
+_SEARCH_DESCRIPTION = (
+    "Search contract clauses by meaning and by exact words together (a clause that says 'penalty' is found by 'late "
+    "delivery damages'), across all contracts or one; each row says which of the two found it." + _SEARCH_TAIL
+    if queries.search_mode() == "hybrid" else
+    "Keyword search over contract clauses, ranked by matching words, across all contracts or one." + _SEARCH_TAIL)
+
+
+@mcp.tool(description=_SEARCH_DESCRIPTION)
 def search_docs(query: str, contract_id: str | None = None) -> dict[str, Any]:
-    """Keyword search over contract clauses, ranked by matching words, across all contracts or one.
-    Use when you don't know which clause covers something (e.g. 'force majeure notice'). Results are
-    snippets: follow up with get_clauses for full text. Not for numbers you can get from erp_sql."""
     return queries.search_docs(query, contract_id)
 
 

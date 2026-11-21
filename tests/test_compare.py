@@ -53,7 +53,7 @@ def test_the_table_has_one_cell_per_card_and_system_and_a_summary_by_split(tmp_p
     lines = text.splitlines()
     assert lines[0].split() == ["split", "card", "b2", "b4"]
     assert any(l.startswith("dev") and "c1" in l and "(1)" in l for l in lines)
-    assert any(l.split()[:2] == ["val", "b4"] for l in lines) and "b3" in lines[-1] and "not built" in lines[-1]
+    assert any(l.split()[:2] == ["val", "b4"] for l in lines) and lines[-1].startswith("systems with no scored traces") and "b3" in lines[-1]
 
 
 def test_all_runs_averages_a_cell_and_the_default_keeps_only_the_latest(tmp_path):

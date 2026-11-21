@@ -1,4 +1,4 @@
-"""The comparison table: every scored trace, by scenario card and by system (B1, B2, B4; B3 is not built).
+"""The comparison table: every scored trace, by scenario card and by system (B1, B2, B3, B4).
 
     python -m mrc.eval.compare                       # latest trace per (system, card), summary by split
     python -m mrc.eval.compare --all-runs            # average every run of a (system, card): use this for variance
@@ -8,7 +8,7 @@
 Each cell is the mean card score (pass = 1, partial = 0.5, fail = 0) with the number of runs in brackets. The summary adds
 the pass-rate of the verdict check, of the evidence check, and the median tool calls and prompt tokens. Holdout cards are
 shown only as aggregates unless asked (instructions.md: report on the frozen holdout, never tune on its failures).
-B1 and B2 are free text, read by the heuristic described in score.py, so their verdict and numbers are approximate and their
+B1, B2 and B3 are free text, read by the heuristic described in score.py, so their verdict and numbers are approximate and their
 confidence and disclosure are not scored.
 """
 
@@ -122,7 +122,7 @@ def render(rows: list[dict[str, Any]], by: str = "split", holdout_detail: bool =
         return "No scored traces found."
     missing = [s for s in ("b1", "b2", "b3", "b4") if s not in systems]
     out = [per_card(rows, systems, holdout_detail), "", summary(rows, systems, by)]
-    out.append("\nsystems with no scored traces: " + (", ".join(missing) if missing else "none") + "  (b3 is not built)")
+    out.append("\nsystems with no scored traces: " + (", ".join(missing) if missing else "none"))
     return "\n".join(out)
 
 

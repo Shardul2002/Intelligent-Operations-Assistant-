@@ -223,8 +223,31 @@ def get_clauses(
     return _ok(f"clauses:{docs[0]['contract_id']}", rows[:MAX_ROWS], warnings + _table_warning(rows), len(rows) > MAX_ROWS)
 
 
+SEARCH_MODE_ENV = "MRC_DOC_SEARCH"  # "keyword" (default) or "hybrid"; read at call time
+
+
+def search_mode() -> str:
+    return "hybrid" if os.environ.get(SEARCH_MODE_ENV, "keyword").lower() == "hybrid" else "keyword"
+
+
+def _search_hybrid(query: str, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Clauses ranked by BM25 and vector search together (reciprocal rank fusion). Each row says which rankers found it."""
+    from mrc.retrieval.hybrid import HybridIndex
+
+    entries = [(d, c) for d in docs for c in d["clauses"]]
+    texts = [f"{d['contract_id']} version {d['version']} clause {c['clause']} {c['section']}: {c['text']}" for d, c in entries]
+    rows = []
+    for hit in HybridIndex(texts).search(query, k=min(MAX_ROWS, 10)):
+        d, c = entries[hit.index]
+        row = _row(d, c)
+        rows.append(dict(row, score=round(hit.score, 4), snippet=row.pop("text")[:SNIPPET_CHARS],
+                         ranked_by={"bm25": hit.bm25_rank, "vector": hit.vector_rank}))
+    return rows
+
+
 def search_docs(query: str, contract_id: str | None = None) -> dict[str, Any]:
-    """Keyword search over clauses: ranked by how many query words a clause contains."""
+    """Search over clauses: keyword (ranked by how many query words a clause contains) or, with MRC_DOC_SEARCH=hybrid,
+    BM25 plus vector search."""
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
         return _error("empty", "query has no searchable words")
@@ -234,6 +257,9 @@ def search_docs(query: str, contract_id: str | None = None) -> dict[str, Any]:
     warnings: list[str] = []
     for cid in {d["contract_id"] for d in docs}:
         warnings += _annotate([d for d in docs if d["contract_id"] == cid], _as_of())
+    if search_mode() == "hybrid":
+        rows = _search_hybrid(query, docs)
+        return _ok(f"search~'{query}'", rows, warnings, False)
     hits = []
     for d in docs:
         for c in d["clauses"]:

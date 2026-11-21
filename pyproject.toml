@@ -3,7 +3,7 @@ name = "mrc"
 version = "0.1.0"
 description = "Material Readiness Copilot - learning project on agents, MCP and evals"
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.2,<2", "pyyaml", "openai>=1.50", "python-dotenv>=1.0", "openpyxl>=3.1", "python-docx>=1.1", "pypdf>=4.0", "reportlab>=4.0"]
+dependencies = ["mcp>=1.2,<2", "pyyaml", "openai>=1.50", "python-dotenv>=1.0", "openpyxl>=3.1", "python-docx>=1.1", "pypdf>=4.0", "reportlab>=4.0", "fastembed>=0.4", "numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

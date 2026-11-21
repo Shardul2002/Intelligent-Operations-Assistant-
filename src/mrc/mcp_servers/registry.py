@@ -16,3 +16,9 @@ SERVERS: dict[str, StdioServerParameters] = {
     "supply_calc": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.supply_calc.server"], env=_ENV),
     "doc_store": StdioServerParameters(command=sys.executable, args=["-m", "mrc.mcp_servers.doc_store.server"], env=_ENV),
 }
+
+
+def with_env(server: str, **env: str) -> dict[str, StdioServerParameters]:
+    """SERVERS with extra environment variables for one server (B3 starts doc_store with hybrid search this way)."""
+    base = SERVERS[server]
+    return {**SERVERS, server: StdioServerParameters(command=base.command, args=base.args, env={**(base.env or {}), **env})}

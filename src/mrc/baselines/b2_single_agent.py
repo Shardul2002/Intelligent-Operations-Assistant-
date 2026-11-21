@@ -64,7 +64,7 @@ class B2Result:
 
 
 async def _discover_tools(
-    stack: AsyncExitStack,
+    stack: AsyncExitStack, servers: dict[str, Any] | None = None,
 ) -> tuple[dict[str, ClientSession], list[dict[str, Any]], dict[str, tuple[str, str]]]:
     """Start every configured MCP server and build one flat OpenAI-style tool catalogue.
 
@@ -76,7 +76,7 @@ async def _discover_tools(
     oa_tools: list[dict[str, Any]] = []
     tool_index: dict[str, tuple[str, str]] = {}
 
-    for server_name, params in SERVERS.items():
+    for server_name, params in (servers or SERVERS).items():
         read, write = await stack.enter_async_context(stdio_client(params))
         session = await stack.enter_async_context(ClientSession(read, write))
         await session.initialize()
@@ -98,10 +98,10 @@ async def _discover_tools(
     return sessions, oa_tools, tool_index
 
 
-async def run(question: str, tracer: Tracer) -> B2Result:
+async def run(question: str, tracer: Tracer, servers: dict[str, Any] | None = None) -> B2Result:
     async with AsyncExitStack() as stack:
         with tracer.stage("setup") as setup:
-            sessions, oa_tools, tool_index = await _discover_tools(stack)
+            sessions, oa_tools, tool_index = await _discover_tools(stack, servers)
             setup.done(f"Started {len(sessions)} MCP servers, {len(oa_tools)} tools", detail={"tools": sorted(tool_index)})
 
         client = llm_client.client()
@@ -150,5 +150,5 @@ async def run(question: str, tracer: Tracer) -> B2Result:
             )
 
 
-def run_sync(question: str, tracer: Tracer) -> B2Result:
-    return asyncio.run(run(question, tracer))
+def run_sync(question: str, tracer: Tracer, servers: dict[str, Any] | None = None) -> B2Result:
+    return asyncio.run(run(question, tracer, servers))

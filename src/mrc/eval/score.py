@@ -23,7 +23,7 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - disclosure  every data-quality signal the code detects was disclosed, and no guardrail problem was left unresolved
 - brevity     headline, reasons and key numbers fit the above-the-fold word budget
 
-B1 and B2 answer in free text, not a card. Their trace is scored with the same checks where they apply: the verdict is
+B1, B2 and B3 answer in free text, not a card. Their trace is scored with the same checks where they apply: the verdict is
 read from the first sentence (yes / no / at risk / cannot determine, else N/A), the whole answer is searched for the
 expected figures, the answer is behaviour "clarify" if it ends in a question, and confidence and disclosure are not
 scored ("na"). That reading is a heuristic and is the weakest link of the comparison; it is stated in every result.
@@ -70,7 +70,7 @@ def find_card(scenario_id: str) -> Path:
 SOURCE_OF = {"erp": "erp_sql", "excel": "excel_files", "doc_store": "doc_store"}
 
 
-FREE_TEXT_SYSTEMS = ("b1", "b2")
+FREE_TEXT_SYSTEMS = ("b1", "b2", "b3")
 _VERDICT_WORDS = (("CANNOT DETERMINE", re.compile(r"\b(?:cannot|can't|can not|unable to|not able to|couldn't|could not)\b[^.]{0,30}"
                                                   r"\b(?:determine|find|answer|confirm)\b|\bno such\b|\bdoes not exist\b", re.I)),
                   ("AT RISK", re.compile(r"\bat risk\b", re.I)), ("YES", re.compile(r"\byes\b", re.I)),

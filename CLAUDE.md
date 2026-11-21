@@ -149,6 +149,13 @@ ground truth, DR-G4/DR-G7.
 `src/mrc/agent/` must never import or read from it - that would be cheating relative
 to what the system is supposed to deduce from evidence.
 
+### Text retrieval (D32)
+
+`src/mrc/retrieval/hybrid.py` is a small BM25 + vector (fastembed, local ONNX) retriever with reciprocal rank fusion, for text
+sources only; SQL and Excel are never vectorised. `doc_store.search_docs` uses it when `MRC_DOC_SEARCH=hybrid` (default keyword). B3
+is B2 with that one switch: `--baseline b3`. `python -m mrc.retrieval.demo "<query>"` shows the rankers side by side. The first
+run downloads the model into `data/cache/models`.
+
 ### Baselines and the swappable LLM provider
 
 `src/mrc/baselines/` holds the yardsticks the real system (B4, not yet built) has to
