@@ -96,5 +96,6 @@ def test_b3_is_b2_with_doc_search_switched_to_hybrid():
     from mrc.baselines import b2_single_agent, b3_hybrid_rag
 
     assert b3_hybrid_rag.SERVERS["doc_store"].env["MRC_DOC_SEARCH"] == "hybrid"
+    assert b3_hybrid_rag.SERVERS["emails"].env["MRC_DOC_SEARCH"] == "hybrid"
     assert "MRC_DOC_SEARCH" not in (b2_single_agent.SERVERS["doc_store"].env or {})
     assert set(b3_hybrid_rag.SERVERS) == set(b2_single_agent.SERVERS) and b3_hybrid_rag.PROMPT_VERSION == b2_single_agent.PROMPT_VERSION

@@ -43,6 +43,12 @@ def _from_args(server: str, tool: str, args: dict[str, Any]) -> set[str]:
             keys.add(f"erp.projects~type={args['project_type']}")
     elif server == "doc_store" and tool == "list_versions" and args.get("contract_id"):
         keys.add(f"doc_store.list_versions:{args['contract_id']}")
+    elif server == "emails" and tool == "get_thread" and args.get("thread_id"):
+        keys.add(f"email.thread:{str(args['thread_id']).upper()}")
+    elif server == "emails" and tool == "list_threads_for_po":
+        number = re.search(r"(\d{4})", str(args.get("po_id", "")))
+        if number:
+            keys.add("email.po:PO-" + number.group(1))
     return keys
 
 

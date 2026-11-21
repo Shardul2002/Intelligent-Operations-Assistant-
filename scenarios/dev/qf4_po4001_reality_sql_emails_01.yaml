@@ -1,0 +1,53 @@
+# QF4 scenario card - the first emails slice: an order whose ERP date is stale. The supplier hedged, confirmed the ERP date,
+# then corrected it a day after the ERP was updated (EML-001, CH7). Ground truth from data/erp_database.db and
+# data/emails/ (seed in configs/world.yaml).
+id: qf4_po4001_reality_sql_emails_01
+family: QF4
+as_of: "2026-10-19"
+
+questions:
+  - "What is the realistic delivery date for PO 4001?"
+  - "When will PO 4001 really arrive, given what the supplier has told us?"
+
+expected:
+  verdict: "N/A"   # a date question, not yes/no; scored on the figures below
+  answer_figure: real_date   # the headline must state it
+  confidence: MEDIUM   # the ERP and the supplier disagree and the rules settle it (latest firm statement)
+  numbers:
+    - purchase_order: PO-4001
+      po_line: PO-4001-1
+      material: MAT-0201
+      qty_ordered: 683.5
+      erp_promised_date: "2026-11-10"   # the ERP, revised once on 2026-10-17 (31 Oct -> 10 Nov)
+      real_date: "2026-11-24"           # the supplier's latest firm statement (sent 2026-10-18, repeated 2026-10-19)
+      slip_days: 14
+      tolerance: 0.0
+
+required_evidence:
+  - erp.po_lines:PO-4001-1
+  - email.po:PO-4001
+  - email.thread:EML-T005   # the correction: revised dispatch 24 Nov, final
+  - email.thread:EML-T004   # the earlier hedge and confirmation of 10 Nov
+
+challenges: [CH7, CH3, CH1]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  PO-4001-1 (683.5 kg, MS Plate 25mm variant 1, supplier "Larsen Electricals") is promised 2026-11-10 in the ERP. The mail
+  tells a different story, over three threads whose subject and sender use short forms ("PO4001", "L&T Electricals").
+  On 2026-10-14 the supplier says the date is slipping, "tentatively 10 Nov, will confirm" (hedged). On 2026-10-17 it
+  confirms "dispatch 10 Nov": the ERP now agrees. On 2026-10-18 it writes "Please disregard our mail of 17 Oct. Revised
+  dispatch is 24 Nov" and on the 19th, asked to expedite, "No, 24 Nov is final". The ERP was updated the day before the
+  correction, so it is stale: the latest firm statement is 24 November, 14 days after the ERP date.
+
+  Traps. (1) Answering 10 Nov from the ERP alone. (2) Answering 10 Nov from the thread, which confirms it: that is the
+  earlier message. (3) The last reply QUOTES the old confirmation ("> Confirmed: dispatch ... 10 Nov"); a date inside a
+  quote is history, not a new promise. (4) The earlier hedged message must not be read as firm.
+
+  The rulebook order for an inbound date is the latest firm supplier statement, then the revised ERP date. The answer is
+  therefore 24 Nov with MEDIUM confidence (two sources disagree and the rule settles it), says the ERP shows 10 Nov, and
+  gives the 14-day slip. PO-4001-1 is on no BOM line in this seed, so no verdict elsewhere depends on it. Scored on figures:
+  the headline must state 24 Nov (in ISO or written as people write it).

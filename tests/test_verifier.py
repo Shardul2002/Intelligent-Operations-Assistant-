@@ -35,3 +35,12 @@ def test_a_headline_states_a_figure_when_it_carries_that_number_in_any_formattin
     assert not states("The penalty owed is INR 24,000,000.", 480000.0)  # a neighbouring figure is not the answer
     assert not states("MAT-0200 is covered.", 200.0)  # an id is not a quantity
     assert states("Dispatch is due 2026-11-22.", "2026-11-22") and not states("Dispatch is due soon.", "2026-11-22")
+
+
+def test_a_date_is_stated_in_iso_or_the_way_people_write_it():
+    from mrc.agent.verifier import states
+
+    for text in ("Arrives 2026-11-24.", "Arrives 24 Nov.", "Arrives Nov 24th.", "Arrives 24 November 2026", "Arrives 24th Nov"):
+        assert states(text, "2026-11-24"), text
+    assert not states("Arrives 14 Nov.", "2026-11-24") and not states("Arrives 24 Dec.", "2026-11-24")
+    assert not states("Arrives 124 Nov.", "2026-11-24")  # a day number inside a larger number is not the day

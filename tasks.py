@@ -30,6 +30,8 @@ def data(seed: int | None) -> None:
     subprocess.run([sys.executable, "-m", "mrc.datagen.generate_excel", "--config", "configs/world.yaml"], check=True)
     # Contracts read dispatch dates/customers from the same DB, so they also run after it.
     subprocess.run([sys.executable, "-m", "mrc.datagen.generate_docs", "--config", "configs/world.yaml"], check=True)
+    # Supplier emails quote PO lines, quantities and promised dates from the same DB, so they run after it too.
+    subprocess.run([sys.executable, "-m", "mrc.datagen.generate_emails", "--config", "configs/world.yaml"], check=True)
 
 
 def test() -> None:

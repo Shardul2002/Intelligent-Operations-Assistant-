@@ -2,6 +2,7 @@
 honest by recomputing the key figures straight from the generated data (needs `python tasks.py data` to have run)."""
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -104,3 +105,16 @@ def test_the_adversarial_cards_match_the_data(db):
     users = {r[0] for r in db.execute("SELECT DISTINCT project_id FROM bom_lines WHERE material_id IN "
                                        "('MAT-0203','MAT-0213','MAT-0223')")}
     assert len(users) > 1  # the relay is on several projects' BOMs: the question is ambiguous
+
+
+def test_the_po4001_card_matches_the_erp_and_the_planted_mail(db):
+    from mrc.mcp_servers.emails import queries as emails
+
+    block = next(b for b in _load(next(p for p in CARDS if p.stem == "qf4_po4001_reality_sql_emails_01"))["expected"]["numbers"])
+    erp = db.execute("SELECT promised_date, qty_ordered, material_id FROM po_lines WHERE po_line_id=?", (block["po_line"],)).fetchone()
+    assert (erp[0], erp[1], erp[2]) == (block["erp_promised_date"], block["qty_ordered"], block["material"])
+    thread = next(r["thread_id"] for r in emails.list_threads_for_po(block["purchase_order"])["rows"] if "revised dispatch" in r["subject"])
+    firm = [d["date"] for d in emails.get_thread(thread)["rows"][0]["mentioned_dates"] if not d["in_quote"]][-1]
+    assert firm == block["real_date"] and (date.fromisoformat(firm) - date.fromisoformat(erp[0])).days == block["slip_days"]
+    # nothing else rests on it: the material is on no BOM line
+    assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE material_id=?", (block["material"],)).fetchone()[0] == 0

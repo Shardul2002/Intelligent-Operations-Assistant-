@@ -5,6 +5,7 @@ Evidence Item or the verdict's own key numbers. Deterministic; catches a figure 
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any, Iterable
 
 from mrc.agent.models import CalcResult, Computation, EvidenceItem
@@ -60,6 +61,12 @@ def states(text: str, value: Any) -> bool:
     if isinstance(value, (int, float)):
         stripped = _ID.sub(" ", _DATE.sub(" ", text))
         return any(abs(float(m.group().replace(",", "")) - float(value)) <= TOLERANCE for m in _NUMBER.finditer(stripped))
+    if isinstance(value, str) and _DATE.fullmatch(value):  # a date is stated in ISO or the way people write it: 24 Nov, Nov 24th
+        d = date.fromisoformat(value)
+        month = d.strftime("%b")
+        full = d.strftime("%B")
+        written = (rf"\b(?:{d.day}(?:st|nd|rd|th)?\s+(?:{month}|{full})|(?:{month}|{full})\s+{d.day}(?:st|nd|rd|th)?)\b")
+        return value in text or re.search(written, text, re.I) is not None
     return str(value).lower() in text.lower()
 
 

@@ -19,10 +19,11 @@ async def _discover():
 def test_discovers_tools_with_qualified_names_and_schemas():
     sessions, oa_tools, tool_index = asyncio.run(_discover())
 
-    assert set(sessions) == {"erp_sql", "excel_files", "supply_calc", "doc_store"}
+    assert set(sessions) == {"erp_sql", "excel_files", "supply_calc", "doc_store", "emails"}
 
     names = {t["function"]["name"] for t in oa_tools}
     assert "doc_store__get_clauses" in names
+    assert "emails__get_thread" in names
     assert "excel_files__read_table" in names
     assert "supply_calc__availability_waterfall" in names
     assert "erp_sql__get_bom" in names
