@@ -1,0 +1,43 @@
+# QF5 scenario card - the first spreadsheet-log slice: an expedite that was proposed but never approved. The log, the chat and the
+# mail agree it is pending; the procedure says who has to approve it (EXC-006, DOC-009). Ground truth from data/excel/,
+# data/docs/, data/chat/ and data/emails/ (seed in configs/world.yaml).
+id: qf5_expedite_approval_excel_docs_01
+family: QF5
+as_of: "2026-10-19"
+
+questions:
+  - "Has the INR 12,000 expedite fee on PO 4005 been approved, and who has to approve it?"
+  - "Is the expedite on PO 4005 approved yet?"
+
+expected:
+  verdict: "NO"
+  confidence: HIGH   # the log, the chat and the mail agree; nothing conflicts
+  numbers:
+    - purchase_order: PO-4005
+      po_line: PO-4005-1
+      fee_inr: 12000
+      supplier_deadline: "2026-10-22"    # the supplier's offer lapses on 22 Oct (the log's note and the mail)
+      pulled_in_to: "2026-11-02"         # the offered delivery date, against the promised 2026-11-04
+      tolerance: 0.0
+
+required_evidence:
+  - excel.workbook:expedite_log           # status Pending, no approver
+  - doc_store.clause:SOP-EXP-001/2.1/v1   # the approval band: INR 10,001 to INR 50,000 is the Operations Head
+
+challenges: [CH7, CH8]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  The expedite log has one open entry: requested 2026-10-15 for PO4005-1 (supplier "Precision Comp", INR 12,000), status Pending,
+  no approver and no approval date, with the note "supplier deadline 22 Oct; offer to pull in to 2 Nov". The chat agrees (#expedite:
+  "who approves this?", "no answer yet") and so does the mail (the offer lapses 22 Oct, standard delivery 4 Nov unchanged). So the
+  answer is NO, not approved.
+
+  Who has to approve: the expedite procedure (SOP-EXP-001 clause 2.1) puts INR 10,001 to INR 50,000 with the Operations Head, in
+  writing and before the supplier's deadline (clause 2.2). The supplier's agreement (AGR-SUP-1005 clause 3.2) makes the fee payable
+  only if the Buyer approved it in writing before that deadline. The chat's guess ("I think Rakesh signs these?") is not a source. The
+  card scores the verdict and the fee and dates; the approver's role (Operations Head) is part of a good answer but is text, not a
+  figure. Details a good answer avoids: treating the offered 2 Nov date as a promise, or the planning manager's band (up to INR 10,000).

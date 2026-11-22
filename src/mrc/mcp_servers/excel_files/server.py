@@ -44,10 +44,12 @@ def profile_sheet(workbook: str, sheet: str | None = None) -> dict[str, Any]:
 def read_table(
     workbook: str, sheet: str | None = None, material_ids: list[str] | None = None, max_rows: int = 100,
 ) -> dict[str, Any]:
-    """Stock rows from a store workbook, normalised to material_id, material_name, on_hand,
-    quality_hold, total_usable, last_counted (ISO); each quantity has its own *_uom, None if the sheet
-    states no unit. Pass material_ids to filter. 'warnings' lists what was skipped or assumed (hidden
-    columns, formulas not evaluated, day-first dates). Does no arithmetic."""
+    """Rows of a workbook. A store workbook gives stock rows normalised to material_id, material_name, on_hand,
+    quality_hold, total_usable, last_counted (ISO); each quantity has its own *_uom, None if the sheet states no
+    unit; pass material_ids to filter. Any other workbook (the supplier scorecard, the expedite log) gives one row per
+    line with snake_case field names, dates as ISO, "95%" as 95 with a *_unit of "%", and text kept as written.
+    'warnings' lists what was skipped or assumed (hidden columns and sheets, formulas not evaluated, day-first dates,
+    a column mixing 0.92 and "95%"). Does no arithmetic."""
     return queries.read_table(workbook, sheet, material_ids, max_rows)
 
 

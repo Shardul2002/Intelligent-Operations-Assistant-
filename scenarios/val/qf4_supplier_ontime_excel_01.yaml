@@ -1,0 +1,41 @@
+# QF4 scenario card - a lookup in a messy scorecard: percentages written two ways, a supplier with no ID in its row, another with
+# no history at all (EXC-004, EXC-007). Ground truth from data/excel/supplier_scorecard.xlsx (seed in configs/world.yaml).
+id: qf4_supplier_ontime_excel_01
+family: QF4
+as_of: "2026-10-19"
+
+questions:
+  - "Which supplier has the worst on-time delivery record on the supplier scorecard, and how late is it on average?"
+  - "Who is our least reliable supplier on delivery, and by how many days does it slip?"
+
+expected:
+  verdict: "N/A"   # a lookup, not yes/no; scored on the figures below
+  answer_figure: avg_delay_days
+  confidence: HIGH   # one source, reviewed 2026-10-05, nothing conflicts
+  numbers:
+    - supplier: SUP-1002
+      supplier_name: Siddharth Fasteners
+      on_time_pct: 71          # the sheet writes 0.71 in this row (others write "95%"); as a percentage it is 71
+      avg_delay_days: 4.8
+      tolerance: 0.1
+
+required_evidence:
+  - excel.workbook:supplier_scorecard
+
+challenges: [CH1, CH5, CH9]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  The scorecard is a table with a title row, a two-row header and a hidden "Internal score" column. Its on-time column mixes
+  writing: some rows hold a fraction (0.92, 0.71), others text ("95%", "80%"), and the read warns that the scale is not stated. Read
+  as percentages: Tata Steel 92, Larsen 95, Siddharth Fasteners 71, Apex 80, Bharat Alloys 88, Precision 90, Global Gasket 83. The worst
+  is Siddharth Fasteners (rating C, average delay 4.8 days, "slips on balance shipments"); its row carries no supplier ID, so it is
+  matched by name (SUP-1002 in the ERP).
+
+  Traps. (1) Reading 0.71 as 0.71% or the "95%" rows against the bare fractions without normalising. (2) The last row (KAV8, the
+  ERP's Kestrel Approved Vendor 8) has no figures at all, only "new vendor - no history": it is not the worst (a blank is not
+  zero) and not the best. (3) The hidden "Internal score" column is not read and must not be quoted. A good answer names Siddharth
+  Fasteners, states 71% on time and 4.8 days, and may mention that Kestrel Approved Vendor 8 has no history.

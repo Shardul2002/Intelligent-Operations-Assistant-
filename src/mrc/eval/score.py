@@ -155,8 +155,8 @@ def _scalars(block: dict[str, Any]) -> list[tuple[str, float | str]]:
 
 
 def _found(value: float | str, nums: set[float], text: str, tol: float) -> bool:
-    if isinstance(value, str):
-        return value in text
+    if isinstance(value, str):  # an ISO date counts when the card writes it as people do ("22 Oct")
+        return value in text or states(text, value)
     return any(abs(value - n) <= max(tol, MIN_TOLERANCE) for n in nums)
 
 

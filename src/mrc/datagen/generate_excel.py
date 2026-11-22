@@ -1,9 +1,5 @@
-"""Seeded generator for the stores-stock Excel workbooks (DR-G1, DR-G2, DR-G7).
-
-Vertical slice per instructions.md section 2: only the stores stock sheet, not the
-full set of workbooks in requirements.md section 7.1 (planner tracker, schedule,
-scorecard, expedite log) - those are a later addition via the same pattern
-(instructions.md section 9), not built here.
+"""Seeded generator for the Excel workbooks (DR-G1, DR-G2, DR-G7): the three stores' stock sheets, a supplier scorecard and an
+expedite log. The planner tracker and the project schedule of requirements.md section 7.1 are not built (project.md D37).
 
 One workbook per store, each with a DIFFERENT layout (CH5: real stores keep their own
 spreadsheets, they don't agree on structure) built on top of the real stock figures in
@@ -28,11 +24,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import yaml
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -50,6 +48,87 @@ CONFLICT_EXCEL_QTY = 310.0  # SQL says 358.9 kg for this store/material (see erp
 STALE_MATERIAL = "MAT-0206"
 STALE_STORE = "STORE-B"
 STALE_LAST_COUNTED = "2026-09-01"  # as_of is 2026-10-19 - well over a month old
+
+
+# ---- supplier scorecard and expedite log (project.md D37) ---------------------------------------------------------
+
+OPS_BAND_FEE = 12_500        # INR: above the Planning Manager's band (INR 10,000) in the expedite procedure
+CURRENT_EXPEDITE_PO = "PO4005-1"
+CURRENT_EXPEDITE_FEE = "INR 12,000"
+CURRENT_EXPEDITE_DEADLINE = "22 Oct"
+# supplier id -> (POs delivered, on-time share, average delay in days, rating, comment, last reviewed, how the name is written)
+SCORECARD = {
+    "SUP-1000": (12, 0.92, 1.5, "A", "", "2026-10-05", "Tata Steel"),
+    "SUP-1001": (9, 0.95, 1.0, "A", "reliable", "2026-06-30", "L&T Elec"),
+    "SUP-1002": (7, 0.71, 4.8, "C", "slips on balance shipments", "2026-10-05", "Siddharth Fasteners"),
+    "SUP-1003": (10, 0.80, 3.2, "B", "", "2026-10-05", "Apex Cables"),
+    "SUP-1004": (8, 0.88, 2.0, "B", "", "05/10/2026", "Bharat Alloys"),
+    "SUP-1005": (11, 0.90, 1.8, "A", "", "2026-10-05", "Precision Comp"),
+    "SUP-1006": (6, 0.83, 2.5, "B", "", "2026-10-05", "Global Gasket"),
+    "SUP-1007": (None, None, None, "", "new vendor - no history", "", "KAV8"),
+}
+
+
+def _write_scorecard(path: Path) -> None:
+    """Merged title, a two-row header (group labels over field names), mixed percent/date writing, a hidden column and a
+    supplier with no history."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Scorecard"
+    ws.cell(row=1, column=1, value="Supplier scorecard - H1 2026").font = Font(bold=True)
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=8)
+    for col, text in ((1, "Supplier"), (3, "Delivery performance, last 6 months"), (6, "Review")):
+        ws.cell(row=2, column=col, value=text)
+    ws.merge_cells("A2:B2")
+    ws.merge_cells("C2:E2")
+    ws.merge_cells("F2:H2")
+    headers = ["Supplier", "Supplier ID", "POs delivered", "On-time %", "Avg delay (days)", "Rating", "Comment", "Last reviewed", "Internal score"]
+    for col, text in enumerate(headers, start=1):
+        ws.cell(row=3, column=col, value=text)
+    for i, (sid, (pos, ontime, delay, rating, comment, reviewed, written)) in enumerate(SCORECARD.items()):
+        r = 4 + i
+        ws.cell(row=r, column=1, value=written)
+        ws.cell(row=r, column=2, value=sid if i % 3 != 2 else None)  # some rows carry no ID: match by name
+        ws.cell(row=r, column=3, value=pos)
+        ws.cell(row=r, column=4, value=(f"{round(ontime * 100)}%" if i % 2 else ontime) if ontime is not None else None)
+        ws.cell(row=r, column=5, value=(f"{delay} d" if i == 3 else delay) if delay is not None else None)
+        ws.cell(row=r, column=6, value=rating or None)
+        ws.cell(row=r, column=7, value=comment or None)
+        ws.cell(row=r, column=8, value=reviewed or None)
+        ws.cell(row=r, column=9, value=round((ontime or 0) * 10 - (delay or 0) * 0.3, 1))
+    ws.column_dimensions["I"].hidden = True
+    wb.save(path)
+
+
+def _write_expedite_log(path: Path) -> None:
+    """One visible sheet in mixed writing (real dates and DD/MM text, fees as numbers, 'INR 12,500', '25k') and a hidden archive."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Log"
+    headers = ["Date requested", "PO / line", "Supplier", "Fee (INR)", "Requested by", "Approver", "Approved on", "Status", "Notes", "Finance code"]
+    for col, text in enumerate(headers, start=1):
+        ws.cell(row=1, column=col, value=text)
+    rows = [
+        (date(2026, 8, 12), "PO 3987", "Tata Steel", 8000, "Priya", "Planning Manager", date(2026, 8, 12), "Approved", "2 days early", "FC-118"),
+        ("14/09/2026", "PO3991-1", "L&T Elec", f"INR {OPS_BAND_FEE:,}", "Priya", "Planning Manager", "14/09/2026", "Approved", "urgent for a customer build", "FC-121"),
+        (date(2026, 9, 28), "PO 3994", "Apex Cables", "25k", "Vikram", "Operations Head", date(2026, 9, 29), "Approved", None, "FC-124"),
+        (date(2026, 10, 2), "PO 3998", "Global Gasket", 6000, "Meera", None, None, "Rejected", "price validity expired", "FC-127"),
+        (date(2026, 10, 15), CURRENT_EXPEDITE_PO, "Precision Comp", CURRENT_EXPEDITE_FEE, "Priya", None, None, "Pending",
+         f"supplier deadline {CURRENT_EXPEDITE_DEADLINE}; offer to pull in to 2 Nov", "FC-131"),
+    ]
+    for r, row in enumerate(rows, start=2):
+        for c, value in enumerate(row, start=1):
+            ws.cell(row=r, column=c, value=value)
+    ws.column_dimensions["J"].hidden = True
+    archive = wb.create_sheet("Archive 2025")
+    archive.sheet_state = "hidden"
+    for col, text in enumerate(headers[:8], start=1):
+        archive.cell(row=1, column=col, value=text)
+    for r, row in enumerate([(date(2025, 11, 3), "PO 3412", "Bharat Alloys", 7000, "Priya", "Planning Manager", date(2025, 11, 3), "Approved"),
+                             (date(2025, 12, 9), "PO 3470", "Tata Steel", 15000, "Vikram", "Operations Head", date(2025, 12, 10), "Approved")], start=2):
+        for c, value in enumerate(row, start=1):
+            archive.cell(row=r, column=c, value=value)
+    wb.save(path)
 
 
 def _stock_rows(conn: sqlite3.Connection, store_id: str) -> list[dict[str, Any]]:
@@ -176,10 +255,12 @@ def generate(db_path: Path, out_dir: Path, truth_path: Path) -> None:
     _write_store_a(rows_a, out_dir / "stores_stock_STORE-A.xlsx")
     _write_store_b(rows_b, out_dir / "stores_stock_STORE-B.xlsx")
     _write_store_c(rows_c, out_dir / "stores_stock_STORE-C.xlsx")
+    _write_scorecard(out_dir / "supplier_scorecard.xlsx")
+    _write_expedite_log(out_dir / "expedite_log.xlsx")
 
     truth_path.parent.mkdir(parents=True, exist_ok=True)
     truth_path.write_text(json.dumps({
-        "note": "Planted defects for the Excel stores-stock workbooks only (DR-G7). "
+        "note": "Planted defects for the Excel workbooks (stores stock sheets, supplier scorecard, expedite log) (DR-G7). "
                 "Structural parsing challenges (merged cells, hidden columns, mixed date "
                 "formats, formula without cached value) are not scored defects - they are "
                 "exercised by the excel_files MCP server's contract tests instead.",
@@ -195,11 +276,34 @@ def generate(db_path: Path, out_dir: Path, truth_path: Path) -> None:
                 "location": f"stores_stock_{STALE_STORE}.xlsx!Stock (material={STALE_MATERIAL})",
                 "description": f"Last Counted is {STALE_LAST_COUNTED}, well before as_of, while other rows are current.",
             },
+            {
+                "id": "EXC-003", "type": "stale_optimistic_record", "ch_tag": "CH3", "location": "supplier_scorecard.xlsx!Scorecard (SUP-1001)",
+                "description": "Larsen Electricals is scored 95% on time, average delay 1 day, last reviewed 2026-06-30; the ERP's date history for "
+                               "PO-4001-1 and the supplier's own mail show repeated slips (31 Oct, 10 Nov, 24 Nov).",
+            },
+            {
+                "id": "EXC-004", "type": "no_history", "ch_tag": "CH9", "location": "supplier_scorecard.xlsx!Scorecard (SUP-1007, written 'KAV8')",
+                "description": "Kestrel Approved Vendor 8 has no delivery history: every figure is blank and the comment says new vendor.",
+            },
+            {
+                "id": "EXC-005", "type": "approval_above_authority", "ch_tag": "CH8", "location": "expedite_log.xlsx!Log (PO3991-1)",
+                "description": f"An expedite fee of INR {OPS_BAND_FEE:,} is recorded as approved by the Planning Manager; the expedite procedure "
+                               "(SOP-EXP-001) gives the Planning Manager authority only up to INR 10,000.",
+            },
+            {
+                "id": "EXC-006", "type": "pending_expedite", "ch_tag": "CH7", "location": f"expedite_log.xlsx!Log ({CURRENT_EXPEDITE_PO})",
+                "description": f"The INR 12,000 expedite on PO-4005-1 is Pending with no approver; the supplier's deadline is {CURRENT_EXPEDITE_DEADLINE}. "
+                               "The chat and the mail agree: nobody approved it.",
+            },
+            {
+                "id": "EXC-007", "type": "supplier_name_variants", "ch_tag": "CH1", "location": "supplier_scorecard.xlsx, expedite_log.xlsx",
+                "description": "Suppliers are written as 'L&T Elec', 'Precision Comp', 'KAV8', 'Apex Cables'; some scorecard rows carry no supplier ID.",
+            },
         ],
     }, indent=2))
 
-    print(f"Wrote 3 workbooks to {out_dir}")
-    print(f"Wrote {truth_path} (2 planted defects logged)")
+    print(f"Wrote 5 workbooks to {out_dir}")
+    print(f"Wrote {truth_path} (7 planted defects logged)")
 
 
 def main() -> None:

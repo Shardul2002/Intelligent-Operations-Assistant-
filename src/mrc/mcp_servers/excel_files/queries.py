@@ -13,6 +13,11 @@ absent from the sheet). Workbooks are never modified.
 Each store keeps its own layout (CH5), so read_table finds the header row itself and
 maps headers onto canonical field names; it does NOT compute anything - quantities
 are returned as found, with units and parse warnings, for supply_calc to use.
+
+Besides the stock sheets there are two general tables (a supplier scorecard and an expedite log, project.md D37). Their header
+row is found as the text-richest row above the first data row (so a title row and merged group labels are skipped) and headers
+become snake_case field names; values come back as found, with dates as ISO, "95%" as 95 with unit "%", and "3.2 d" as 3.2 with
+unit "d". Anything ambiguous (a column that mixes 0.92 and "95%", DD/MM text dates, hidden columns and sheets) is a warning.
 """
 
 from __future__ import annotations
@@ -47,6 +52,9 @@ FIELD_ALIASES = {
 QUANTITY_FIELDS = ("on_hand", "quality_hold", "total_usable")
 
 _QTY_TEXT = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*([A-Za-z]+)\s*$")
+_PERCENT = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*%\s*$")
+# units a general table may write after a number; anything else ("25k") is left as the text it is
+_KNOWN_UNITS = {"d", "days", "day", "kg", "g", "mt", "t", "pcs", "nos", "m", "km", "inr"}
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DMY_DATE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
 
@@ -109,6 +117,84 @@ def _detect_header(ws) -> tuple[int, dict[int, str]] | None:
         if len(mapping) >= 3:
             return r, mapping
     return None
+
+
+def _snake(header: str) -> str:
+    """'On-time %' -> 'on_time_pct', 'Avg delay (days)' -> 'avg_delay_days', 'PO / line' -> 'po_line'."""
+    return re.sub(r"[^a-z0-9]+", "_", header.lower().replace("%", " pct ")).strip("_")
+
+
+def _detect_generic_header(ws) -> tuple[int, dict[int, str]] | None:
+    """Header row of a table that is not a stock sheet: the row with the most text cells (at least 3) above the first data row
+    (a row with two or more numbers or dates). A title row has one text cell and merged group labels fewer than the field row."""
+    best = None
+    for r in range(1, min(ws.max_row, HEADER_SCAN_ROWS) + 1):
+        cells = {c: ws.cell(row=r, column=c).value for c in range(1, ws.max_column + 1)}
+        if sum(isinstance(v, (int, float, datetime, date)) and not isinstance(v, bool) for v in cells.values()) >= 2:
+            break
+        texts = {c: v.strip() for c, v in cells.items() if isinstance(v, str) and v.strip()}
+        if len(texts) >= 3 and (best is None or len(texts) > len(best[1])):
+            best = (r, texts)
+    return (best[0], {c: _snake(t) for c, t in best[1].items()}) if best else None
+
+
+def _generic_value(raw: Any, field: str, flagged: set[str], sheet: str) -> tuple[Any, dict[str, Any]]:
+    """One cell of a general table: (value, extra fields). Dates become ISO, 95% -> 95 with unit '%', '3.2 d' -> 3.2 with unit 'd'."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None, {}
+    if isinstance(raw, (datetime, date)):
+        return (raw.date() if isinstance(raw, datetime) else raw).isoformat(), {f"{field}_format": "excel_date"}
+    if not isinstance(raw, str):
+        return raw, {}
+    s = raw.strip()
+    iso, fmt = _parse_date(s)
+    if iso is not None:
+        if fmt == "dd/mm/yyyy_assumed":
+            flagged.add(f"{sheet}: some '{field}' dates are DD/MM/YYYY text, day-first assumed")
+        return iso, {f"{field}_format": fmt}
+    m = _PERCENT.match(s)
+    if m:
+        return float(m.group(1)), {f"{field}_unit": "%"}
+    m = _QTY_TEXT.match(s)
+    if m and m.group(2).lower() in _KNOWN_UNITS:
+        return float(m.group(1)), {f"{field}_unit": m.group(2)}
+    return s, {}
+
+
+def _read_generic(ws, ws_v, header_row: int, mapping: dict[int, str], path: Path, name: str, room: int,
+                  flagged: set[str]) -> tuple[list[dict[str, Any]], bool]:
+    """Rows of a general table below its header, hidden columns left out. Returns (rows, truncated)."""
+    hidden = set(_hidden_columns(ws))
+    mapping = {c: f for c, f in mapping.items() if get_column_letter(c) not in hidden}
+    modified, rows, truncated = _mtime_iso(path), [], False
+    for r in range(header_row + 1, ws.max_row + 1):
+        rec: dict[str, Any] = {"workbook": path.stem, "sheet": name, "source_row": r, "file_last_modified": modified}
+        has_value = False
+        for c, field in mapping.items():
+            raw, cached = ws.cell(row=r, column=c).value, ws_v.cell(row=r, column=c).value
+            if isinstance(raw, str) and raw.startswith("="):
+                rec[field], rec[f"{field}_formula"] = None, raw
+                if cached is None:
+                    flagged.add(f"{name}: '{field}' is a formula with no cached value - not evaluated")
+                    continue
+                raw = cached
+            value, extra = _generic_value(raw, field, flagged, name)
+            rec[field] = value
+            rec.update(extra)
+            has_value = has_value or value is not None
+        if not has_value:
+            continue  # blank or footer row
+        if len(rows) >= room:
+            truncated = True
+            break
+        rows.append(rec)
+    for field in set(mapping.values()):  # a column that mixes percent text and bare fractions has no single scale
+        values = [x.get(field) for x in rows]
+        has_pct = any(x.get(f"{field}_unit") == "%" for x in rows)
+        has_fraction = any(isinstance(v, float) and 0 <= v <= 1 and not x.get(f"{field}_unit") for v, x in zip(values, rows))
+        if has_pct and has_fraction:
+            flagged.add(f"{name}: '{field}' mixes percent values (e.g. 95%) and bare fractions (e.g. 0.92); the scale is not stated")
+    return rows, truncated
 
 
 def _parse_quantity(value: Any) -> tuple[float | None, str | None, str | None]:
@@ -196,7 +282,24 @@ def profile_sheet(workbook: str, sheet: str | None = None) -> dict[str, Any]:
         ws, ws_v = wb[name], wb_vals[name]
         found = _detect_header(ws)
         if found is None:
-            warnings.append(f"{name}: no header row recognised in first {HEADER_SCAN_ROWS} rows")
+            generic = _detect_generic_header(ws)
+            if generic is None:
+                warnings.append(f"{name}: no header row recognised in first {HEADER_SCAN_ROWS} rows")
+                continue
+            header_row, mapping = generic
+            hidden = set(_hidden_columns(ws))
+            formats = set()
+            for r in range(header_row + 1, ws.max_row + 1):
+                for c in mapping:
+                    v = ws.cell(row=r, column=c).value
+                    if isinstance(v, (datetime, date)) or (isinstance(v, str) and _parse_date(v)[0] is not None):
+                        formats.add(_parse_date(v)[1])
+            rows.append({
+                "workbook": path.stem, "sheet": name, "layout": "general table", "header_row": header_row, "data_start_row": header_row + 1,
+                "columns": [{"column": get_column_letter(c), "header": ws.cell(row=header_row, column=c).value, "canonical": f,
+                             "hidden": get_column_letter(c) in hidden} for c, f in mapping.items()],
+                "merged_ranges": sorted(str(r) for r in ws.merged_cells.ranges), "date_formats": sorted(formats),
+            })
             continue
         header_row, mapping = found
         hidden = set(_hidden_columns(ws))
@@ -256,13 +359,30 @@ def read_table(
     wanted = set(material_ids) if material_ids else None
     cap = min(max_rows, MAX_ROWS)
     rows, warnings, truncated = [], [], False
+    if sheet in (None, "auto"):
+        hidden_sheets = [ws.title for ws in wb.worksheets if ws.sheet_state != "visible"]
+        if hidden_sheets:
+            warnings.append(f"hidden sheet(s) not read: {', '.join(hidden_sheets)} (read one by name with sheet=...)")
     store_id, modified = _store_id(path), _mtime_iso(path)
 
     for name in names:
         ws, ws_v = wb[name], wb_vals[name]
         found = _detect_header(ws)
         if found is None:
-            warnings.append(f"{name}: no header row recognised in first {HEADER_SCAN_ROWS} rows")
+            generic = _detect_generic_header(ws)
+            if generic is None:
+                warnings.append(f"{name}: no header row recognised in first {HEADER_SCAN_ROWS} rows")
+                continue
+            hidden_cols = _hidden_columns(ws)
+            if hidden_cols:
+                warnings.append(f"{name}: hidden column(s) {', '.join(hidden_cols)} not read")
+            if wanted is not None:
+                warnings.append(f"{name}: material_ids ignored, this sheet is a general table with no material column")
+            flagged_g: set[str] = set()
+            got, cut = _read_generic(ws, ws_v, generic[0], generic[1], path, name, cap - len(rows), flagged_g)
+            rows += got
+            truncated = truncated or cut
+            warnings.extend(sorted(flagged_g))
             continue
         header_row, mapping = found
         hidden = set(_hidden_columns(ws))
@@ -334,5 +454,6 @@ def search_cells(query: str, workbook: str | None = None) -> dict[str, Any]:
                         rows.append({
                             "workbook": path.stem, "sheet": ws.title, "cell": cell.coordinate,
                             "value": str(cell.value), "hidden_column": cell.column_letter in hidden,
+                            "hidden_sheet": ws.sheet_state != "visible",
                         })
     return _ok(f"cells~'{query}'", rows, [], truncated)

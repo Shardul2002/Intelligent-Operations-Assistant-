@@ -13,9 +13,10 @@ def _row(result, material_id):
     return next(r for r in result["rows"] if r["material_id"] == material_id)
 
 
-def test_list_workbooks_finds_all_three_stores():
+def test_list_workbooks_finds_the_three_stores_and_the_two_general_tables():
     res = queries.list_workbooks()
-    assert {r["store_id"] for r in res["rows"]} == {"STORE-A", "STORE-B", "STORE-C"}
+    assert {r["store_id"] for r in res["rows"] if r["store_id"]} == {"STORE-A", "STORE-B", "STORE-C"}
+    assert {r["workbook"] for r in res["rows"] if not r["store_id"]} == {"supplier_scorecard", "expedite_log"}
     assert res["source_id"] == "excel_files"
 
 

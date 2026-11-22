@@ -161,3 +161,30 @@ def test_the_substitute_card_matches_the_data_and_the_specification(db):
         assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE material_id=?", (sub,)).fetchone()[0] == 0
     spec = {r["clause"]: r["text"] for r in docs.get_clauses("SPEC-MAT-0204", governing_only=True)["rows"]}
     assert "MAT-0214" in spec["3.1"] and "no restriction" in spec["3.1"] and "MAT-0224" in spec["3.2"] and "sealing washer" in spec["3.2"]
+
+
+def test_the_expedite_card_matches_the_log_the_mail_and_the_procedure(db):
+    from mrc.mcp_servers.doc_store import queries as docs
+    from mrc.mcp_servers.emails import queries as emails
+    from mrc.mcp_servers.excel_files import queries as xl
+
+    block = _load(next(p for p in CARDS if p.stem == "qf5_expedite_approval_excel_docs_01"))["expected"]["numbers"][0]
+    row = next(r for r in xl.read_table("expedite_log")["rows"] if r["po_line"] == "PO4005-1")
+    assert row["status"] == "Pending" and row["approver"] is None and f"{block['fee_inr']:,}" in row["fee_inr"]
+    offer = emails.get_thread(next(r["thread_id"] for r in emails.list_threads_for_po("PO-4005")["rows"] if "earlier delivery" in r["subject"]))["rows"][1]
+    dates = {d["date"] for d in offer["mentioned_dates"]}
+    assert block["pulled_in_to"] in dates and block["supplier_deadline"] in dates
+    promised = db.execute("SELECT promised_date FROM po_lines WHERE po_line_id='PO-4005-1'").fetchone()[0]
+    assert (date.fromisoformat(promised) - date.fromisoformat(block["pulled_in_to"])).days == 2
+    assert "Operations Head" in docs.get_clauses("SOP-EXP-001", clause="2.1")["rows"][0]["text"]
+
+
+def test_the_scorecard_card_matches_the_sheet_read_as_percentages(db):
+    from mrc.mcp_servers.excel_files import queries as xl
+
+    block = _load(next(p for p in CARDS if p.stem == "qf4_supplier_ontime_excel_01"))["expected"]["numbers"][0]
+    rows = [r for r in xl.read_table("supplier_scorecard")["rows"] if r["on_time_pct"] is not None]
+    pct = lambda r: r["on_time_pct"] if r.get("on_time_pct_unit") == "%" else round(r["on_time_pct"] * 100, 1)  # the sheet mixes both
+    worst = min(rows, key=pct)
+    assert worst["supplier"] == block["supplier_name"] and pct(worst) == block["on_time_pct"] and worst["avg_delay_days"] == block["avg_delay_days"]
+    assert db.execute("SELECT name FROM suppliers WHERE supplier_id=?", (block["supplier"],)).fetchone()[0] == block["supplier_name"]

@@ -221,7 +221,7 @@ existing cards for the computation each one did. **Quote `"YES"`/`"NO"` in scena
 card YAML** - unquoted, YAML 1.1 parses them as booleans, silently corrupting the
 expected verdict. Quantity questions (e.g. penalty exposure) use `verdict: "N/A"` and are
 scored on the numbers. Cards now span sources: `*_sql_only_*`, `*_sql_excel_*`,
-`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises. The set is 16 cards (dev 8, val 4,
+`*_sql_docs_*`; each notes which planted defect (`DOC-*`, `EXC-*`, `DEF-*`) it exercises. The set is 18 cards (dev 9, val 5,
 holdout 4): tune on dev and val, report on holdout, and do not look at holdout failures to tune (`compare` shows holdout
 only in aggregate). Adversarial cards set `abstain_expected` (an answer with verdict CANNOT DETERMINE also counts) or
 `clarify_expected` and are scored on behaviour alone. `tests/test_scenario_cards.py` recomputes the cards' key figures

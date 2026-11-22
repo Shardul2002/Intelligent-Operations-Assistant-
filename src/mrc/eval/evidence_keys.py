@@ -47,6 +47,8 @@ def _from_args(server: str, tool: str, args: dict[str, Any]) -> set[str]:
         keys.add(f"chat.thread:{str(args['thread_id']).upper()}")
     elif server == "chat_notes" and tool == "get_meeting_minutes" and args.get("minutes_id"):
         keys.add(f"chat.minutes:{str(args['minutes_id']).upper()}")
+    elif server == "excel_files" and tool == "read_table" and args.get("workbook"):
+        keys.add(f"excel.workbook:{str(args['workbook']).removesuffix('.xlsx')}")
     elif server == "emails" and tool == "get_thread" and args.get("thread_id"):
         keys.add(f"email.thread:{str(args['thread_id']).upper()}")
     elif server == "emails" and tool == "list_threads_for_po":

@@ -281,3 +281,10 @@ def test_a_b1_answer_has_no_evidence_and_a_question_is_a_clarification(tmp_path)
 def test_an_unanswered_b2_run_fails_behaviour(tmp_path):
     result = _free_text(tmp_path, "[budget exceeded: stopped after max tool calls without a final answer]")
     assert result["outcome"] == "failed" and _by_id(result)["behaviour"]["result"] == "fail"
+
+
+def test_an_expected_date_may_be_written_the_way_people_write_it(tmp_path):
+    spec = {**CARD, "expected": {"verdict": "YES", "numbers": [{"supplier_deadline": "2026-10-22", "tolerance": 0.0}]}}
+    shown = _by_id(_score(tmp_path, card=_card(headline="The offer lapses 22 Oct."), spec=spec)[0])["numbers"]
+    wrong = _by_id(_score(tmp_path, card=_card(headline="The offer lapses 23 Oct."), spec=spec)[0])["numbers"]
+    assert shown["result"] == "pass" and wrong["result"] == "fail"
