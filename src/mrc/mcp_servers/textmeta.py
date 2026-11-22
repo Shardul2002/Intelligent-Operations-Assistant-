@@ -57,6 +57,14 @@ def _sentence(text: str, start: int, end: int) -> str:
     return " ".join(text[left + 1:right + 1].split())
 
 
+_PO_RE = re.compile(r"\bP\.?O\.?[\s\-]*(\d{4})\b", re.I)
+
+
+def po_numbers(text: str) -> set[str]:
+    """Purchase order numbers written in a text as PO 4001, PO-4001, P.O. 4001 or PO4001: {'4001'}."""
+    return set(_PO_RE.findall(text))
+
+
 def mentioned_dates(text: str, sent: date) -> list[dict[str, Any]]:
     """Dates written in `text`, as ISO, in the order they appear. Lines starting with '>' are quoted earlier mail."""
     found, offset = [], 0

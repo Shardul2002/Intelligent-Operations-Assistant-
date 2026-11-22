@@ -139,3 +139,8 @@ def test_server_lists_tools_and_answers(db):
     tools, result = asyncio.run(_over_stdio())
     assert tools == {"list_threads_for_po", "get_thread", "search_emails"}
     assert result["count"] == 3 and result["rows"][0]["mentioned_dates"][1]["date"] == "2026-11-24"
+
+
+def test_search_rows_say_where_the_message_sits_in_its_thread(db):
+    row = next(r for r in q.search_emails("revised dispatch")["rows"] if r["message_id"] == "EML-T005-M1")
+    assert (row["message_number"], row["thread_message_count"]) == (1, 3) and "later ones" in q.search_emails("revised dispatch")["warnings"][0]

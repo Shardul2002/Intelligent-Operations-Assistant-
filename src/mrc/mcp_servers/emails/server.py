@@ -42,11 +42,11 @@ def get_thread(thread_id: str) -> dict[str, Any]:
 
 @mcp.tool(description=(
     "Search message text and subjects by meaning and by exact words together, optionally for one purchase order; "
-    "each row says which of the two found it. Snippets only: follow up with get_thread."
+    "each row says which of the two found it. Snippets only, each with its place in its thread: follow up with get_thread."
     if queries.search_mode() == "hybrid" else
     "Keyword search over email messages, ranked by matching words, optionally for one purchase order. Use when you "
     "do not know which order or thread covers something (e.g. 'quality hold', 'expedite fee', 'MOQ'). Snippets "
-    "only: follow up with get_thread."))
+    "only, each with its place in its thread: a later message can change it, so follow up with get_thread."))
 def search_emails(query: str, po_id: str | None = None) -> dict[str, Any]:
     return queries.search_emails(query, po_id)
 

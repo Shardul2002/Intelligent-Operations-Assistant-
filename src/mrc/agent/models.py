@@ -34,7 +34,7 @@ class Signal(BaseModel):
     agent's decision under the rulebook; the guardrails only check that the answer discloses it."""
 
     kind: Literal["source_disagreement", "possible_duplicate", "stale_record", "old_count", "unit_missing",
-                 "reservation_not_used"]
+                 "reservation_not_used", "supplier_date_differs"]
     key: str = ""  # what the signal is about, stable as more evidence arrives, so the same signal keeps its id
     summary: str  # one plain sentence, what a reader of the card should be told
     entity: dict[str, Any] = Field(default_factory=dict)

@@ -1,4 +1,4 @@
-# Company rulebook (version r-v6)
+# Company rulebook (version r-v7)
 
 Policy for judging material readiness; not data description (see the data guides), not procedure.
 
@@ -11,6 +11,10 @@ Policy for judging material readiness; not data description (see the data guides
 - **Available by a date** = usable now + inbound by that date.
 - **Days of cover** states its basis. Without consumption history you may spread the requirement evenly to the
   milestone, but call it an assumed rate, never actual consumption. Give a low-high range when inputs differ.
+- **At risk in a window:** the project's dispatch milestone is inside the window and a BOM line is uncovered by that date. A project
+  with no BOM cannot be assessed.
+- **Days to impact** = days from the as-of date to that milestone. **Penalty exposure** = the contract penalty if dispatch slips
+  until the last uncovered line is covered (full weeks, up to the cap).
 
 ## Which source to trust
 Where sources report the same fact, prefer them in this order (first is most trusted):
@@ -36,7 +40,7 @@ A source that is unavailable is skipped: use the next in the order and name the 
   is held now.
 - An expedite fee needs approval, in writing before the supplier's deadline, by the role the procedure names for its amount; until
   then it is not approved, and approval by a lower role is not valid.
-- A blank means no data, not zero. Values on different scales (0.92 and 95%) are brought to one scale, and that is stated.
+- A blank means no data, not zero. Mixed scales (0.92 and 95%) are brought to one, and that is stated.
 
 ## Checking sources
 Before relying on one source for a fact, check every other source that holds the same fact. A disagreement

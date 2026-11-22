@@ -12,6 +12,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from mrc.mcp_servers.textmeta import po_numbers
 from mrc.agent.models import EvidenceItem
 
 
@@ -138,6 +139,25 @@ def _excel_stock(f, data, args, span):
     return out
 
 
+# ---- emails ---------------------------------------------------------------------------
+
+def _mail_dates(f, data, args, span):
+    """One item per date written in a message (quoted earlier mail included, flagged), for each purchase order the thread is about.
+    Only what code found: whether the date is a promise, a hope or an offer is the reader's call (the cues travel with the item)."""
+    rows = data["rows"]
+    pos = po_numbers(" ".join(f"{r.get('subject', '')} {r.get('body', '')}" for r in rows))
+    out = []
+    for r in rows:
+        for d in r.get("mentioned_dates") or []:
+            for n in sorted(pos):
+                out.append(_item(f, data, span, source="emails", attribute="mail_date", entity={"po_id": f"PO-{n}"}, value=d["date"],
+                                 as_of=str(r["sent_at"])[:10], method="mail_text", quote=d.get("sentence"),
+                                 ref={"thread": r["thread_id"], "message": r["message_id"]},
+                                 detail={"message_id": r["message_id"], "thread_id": r["thread_id"], "sent_at": r["sent_at"],
+                                         "direction": r["direction"], "in_quote": d["in_quote"], "written": d["text"], "cues": r.get("cues") or {}}))
+    return out
+
+
 # ---- doc_store -------------------------------------------------------------------------
 
 def _clauses(f, data, args, span):
@@ -202,4 +222,5 @@ _MAPPERS = {
     ("erp_sql", "get_open_pos"): _open_pos,
     ("excel_files", "read_table"): _excel_stock,
     ("doc_store", "get_clauses"): _clauses, ("doc_store", "list_versions"): _versions,
+    ("emails", "get_thread"): _mail_dates,
 }

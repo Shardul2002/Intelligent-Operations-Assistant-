@@ -25,7 +25,7 @@ from typing import Any
 import yaml
 
 from mrc.mcp_servers.textmeta import cue_words as _cues
-from mrc.mcp_servers.textmeta import mentioned_dates
+from mrc.mcp_servers.textmeta import mentioned_dates, po_numbers
 from mrc.mcp_servers.textmeta import vague_phrases as _vague
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -37,7 +37,6 @@ MAX_ROWS = 100
 SNIPPET_CHARS = 240
 SEARCH_MODE_ENV = "MRC_DOC_SEARCH"  # the same switch as doc_store: "keyword" (default) or "hybrid" for the text sources
 
-_PO_RE = re.compile(r"\bP\.?O\.?[\s\-]*(\d{4})\b", re.I)
 
 
 def _as_of() -> str:
@@ -65,7 +64,7 @@ def _threads() -> list[dict[str, Any]]:
 
 
 def _po_numbers(text: str) -> set[str]:
-    return set(_PO_RE.findall(text))
+    return po_numbers(text)
 
 
 def _normalise_po(po: str) -> str | None:
@@ -159,7 +158,9 @@ def search_emails(query: str, po_id: str | None = None) -> dict[str, Any]:
     rows = []
     for score, i, extra in scored[:MAX_ROWS]:
         t, m = entries[i]
+        number = next(n for n, x in enumerate(t["messages"], start=1) if x["message_id"] == m["message_id"])
         rows.append({"message_id": m["message_id"], "thread_id": t["thread_id"], "sent_at": m["sent_at"], "from_name": m["from_name"],
-                     "subject": m["subject"], "snippet": " ".join(m["body"].split())[:SNIPPET_CHARS],
+                     "message_number": number, "thread_message_count": len(t["messages"]), "subject": m["subject"], "snippet": " ".join(m["body"].split())[:SNIPPET_CHARS],
                      "score": round(score, 4) if isinstance(score, float) else score, **extra})
-    return _ok(f"search~'{query}'", rows, ["snippets only; use get_thread for the full text and the dates found in it"], len(scored) > MAX_ROWS)
+    return _ok(f"search~'{query}'", rows, ["snippets only; use get_thread for the full text and the dates found in it; a message may be followed by later ones "
+                                  "in its thread (message_number of thread_message_count) that change its meaning"], len(scored) > MAX_ROWS)

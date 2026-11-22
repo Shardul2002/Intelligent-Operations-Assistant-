@@ -1,6 +1,7 @@
 """The scenario cards are the golden set. These tests keep them well-formed and keep their hand-computed ground truth
 honest by recomputing the key figures straight from the generated data (needs `python tasks.py data` to have run)."""
 
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -188,3 +189,28 @@ def test_the_scorecard_card_matches_the_sheet_read_as_percentages(db):
     worst = min(rows, key=pct)
     assert worst["supplier"] == block["supplier_name"] and pct(worst) == block["on_time_pct"] and worst["avg_delay_days"] == block["avg_delay_days"]
     assert db.execute("SELECT name FROM suppliers WHERE supplier_id=?", (block["supplier"],)).fetchone()[0] == block["supplier_name"]
+
+
+def test_the_portfolio_card_follows_from_the_data_and_the_definitions(db):
+    from mrc.mcp_servers.doc_store import queries as docs
+    from mrc.mcp_servers.supply_calc import calculations as calc
+
+    card = _load(next(p for p in CARDS if p.stem == "qf3_portfolio_risk_30d_sql_docs_01"))["expected"]["numbers"][0]
+    as_of, window_end = date(2026, 10, 19), date(2026, 11, 18)
+    inside = {p: due for p, due in db.execute("SELECT project_id, due_date FROM project_milestones") if date.fromisoformat(due) <= window_end}
+    assert set(inside) == {"PRJ-1002", "PRJ-1003"}  # Alpha (22 Nov) and Beta (1 Dec) are outside the 30 days
+    assert db.execute("SELECT COUNT(*) FROM bom_lines WHERE project_id='PRJ-1003'").fetchone()[0] == 0
+    assert (date.fromisoformat(inside["PRJ-1003"]) - as_of).days == card["delta_days_to_dispatch"]
+    gaps, covered_on = {}, []
+    for material, required in db.execute("SELECT material_id, qty_required FROM bom_lines WHERE project_id='PRJ-1002'"):
+        short = round(required - _usable(db, material, "PRJ-1002") - _inbound(db, material, inside["PRJ-1002"]), 1)
+        if short > 0:
+            gaps[material] = short
+            covered_on.append(db.execute("SELECT MIN(promised_date) FROM po_lines WHERE material_id=? AND po_line_id NOT LIKE '%-DUP'", (material,)).fetchone()[0])
+    assert gaps == {"MAT-0204": card["gap_cable_gland"], "MAT-0205": card["gap_aluminium_sheet"]}
+    slip = calc.days_between(inside["PRJ-1002"], max(covered_on))["result"]["days"]
+    assert slip == card["slip_days"] and calc.days_between("2026-10-19", inside["PRJ-1002"])["result"]["days"] == card["days_to_impact"]
+    terms = {r["clause"]: r["text"] for r in docs.get_clauses("CTR-PRJ-1002", governing_only=True)["rows"]}
+    value = int(re.search(r"INR ([\d,]+)", terms["3.1"]).group(1).replace(",", ""))
+    pen = calc.contract_penalty(value, days_late=slip, rate_pct_per_week=0.5, cap_pct=10, currency="INR")["result"]
+    assert (pen["full_weeks_late"], pen["penalty_amount"], pen["cap_amount"]) == (card["weeks_late"], card["penalty_exposure_inr"], card["cap_inr"])

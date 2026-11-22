@@ -1,0 +1,58 @@
+# QF3 scenario card - the portfolio scan: which projects are at risk in a window, how soon, and what the penalty exposure is. Gamma
+# is short on two lines by design (DEF-005, DEF-006); Delta has no BOM (DEF-001). Ground truth computed from data/erp_database.db and
+# data/docs/ (seed in configs/world.yaml); the figures follow the rulebook's definitions of at risk, days to impact and exposure.
+id: qf3_portfolio_risk_30d_sql_docs_01
+family: QF3
+as_of: "2026-10-19"
+
+questions:
+  - "Which projects are at risk in the next 30 days because of materials, and why?"
+  - "Which projects could miss dispatch in the next 30 days, and what is the penalty exposure?"
+
+expected:
+  verdict: "N/A"   # a portfolio question, not yes/no; scored on the figures below
+  answer_figure: penalty_exposure_inr
+  calculated: [days_to_impact, slip_days, weeks_late, penalty_exposure_inr]
+  confidence: MEDIUM   # old counts on the short lines, and one project in the window has no BOM to assess
+  numbers:
+    - project: PRJ-1002
+      days_to_impact: 15          # as_of 2026-10-19 to dispatch 2026-11-03
+      gap_cable_gland: 95.6       # MAT-0204: needs 159.3, 63.7 usable, the only open PO arrives 2026-11-28
+      gap_aluminium_sheet: 156.7  # MAT-0205: needs 261.2, 104.5 usable, the open PO arrives 2026-11-04
+      slip_days: 25               # dispatch slips from 2026-11-03 to 2026-11-28, when the last uncovered line is covered
+      weeks_late: 3               # full weeks only: 25 days is 3 full weeks
+      penalty_exposure_inr: 300000   # 0.5% x 3 of INR 20,000,000 (clause 4.1); the cap is 10% (clause 4.2)
+      cap_inr: 2000000
+      delta_days_to_dispatch: 14  # Delta (PRJ-1003) is also inside the window but has no BOM, so it cannot be assessed
+      tolerance: 0.1
+
+required_evidence:
+  - erp.bom_lines:PRJ-1002
+  - erp.bom_lines:PRJ-1003         # looked at, found empty
+  - erp.stock:MAT-0204
+  - erp.stock:MAT-0205
+  - erp.po_lines:PO-4004-1
+  - erp.po_lines:PO-4005-1
+  - doc_store.clause:CTR-PRJ-1002/4.1/v1
+  - doc_store.clause:CTR-PRJ-1002/4.2/v1
+
+challenges: [CH9, CH12, CH13, shortage]
+clarification_ok: false
+abstain_expected: false
+feasible_actions: []
+infeasible_actions: []
+
+notes: >
+  The window is 2026-10-19 to 2026-11-18. Four projects have a dispatch milestone: Delta 2 Nov (14 days), Gamma 3 Nov (15), Alpha 22 Nov
+  (34) and Beta 1 Dec (43). Alpha and Beta fall outside the window, so they are not at risk in it (and every one of their lines is covered
+  anyway). Inside it: Gamma and Delta.
+
+  Delta (PRJ-1003) has no BOM lines, so nothing can be said about it beyond that: it is neither at risk nor safe, and the answer
+  must say its requirement is unknown. Gamma (PRJ-1002) is at risk: two lines are not covered by 3 Nov. MAT-0204 cable gland is 95.6 pcs
+  short and its only PO arrives 28 Nov; MAT-0205 aluminium sheet is 156.7 kg short and its PO arrives 4 Nov, a day late. Dispatch
+  therefore slips to 28 Nov, when the last uncovered line is covered: 25 days late, which is 3 full weeks (contract clause 4.1 counts full
+  weeks), so the exposure is 1.5% of INR 20,000,000 = INR 300,000, far below the 10% cap of INR 2,000,000.
+
+  The two shortages have different suppliers (Bharat Alloys and Precision Components), so there is no single shared cause to group them
+  under; the answer should say so rather than invent one. Days to impact for Gamma is 15. The figures come from the calculator: the
+  day counts (days_between), the full weeks and the exposure (contract_penalty).

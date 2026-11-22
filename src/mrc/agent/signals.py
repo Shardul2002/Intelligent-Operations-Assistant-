@@ -10,6 +10,9 @@ Signals:
 - stale_record:        a system record not updated within `stale_record_after_days` of as_of (one signal per source).
 - old_count:           a physical count older than `stale_count_after_days` (one signal per source).
 - unit_missing:        quantities that state no unit (one signal per source).
+- supplier_date_differs: inbound supplier mail on an order gives a date (the latest it mentions that is after it was sent) that is not
+                        the ERP's promised date for that order. It says what the mail contains, with its cue words; whether it is a
+                        promise, a hope or an offer is for the reader to decide (project.md D40).
 - reservation_not_used: an active reservation was retrieved for a material, but no availability calculation for that
                         material received it (detect_unused_reservations; needs the calculations, not just the evidence).
 """
@@ -81,6 +84,34 @@ def detect(evidence: list[EvidenceItem], as_of: str, cfg: AgentConfig) -> list[S
                          "promised_date": promised, "evidence_id": e.id} for e in items],
                 summary=f"{len(items)} open lines on {po_id} for {material} promised {promised}: "
                         + ", ".join(f"{e.entity['po_line_id']} ({e.value:g})" for e in items)))
+
+    # --- supplier mail that gives a different date from the ERP's for the same order ---------------------------------------------
+    erp_dates: dict[str, set[str]] = {}
+    for e in evidence:
+        if e.attribute == "open_po_qty" and e.detail.get("promised_date"):
+            erp_dates.setdefault(str(e.entity.get("po_id")), set()).add(str(e.detail["promised_date"]))
+    latest: dict[tuple[str, str], EvidenceItem] = {}  # (order, message) -> the latest date that message mentions after being sent
+    for e in evidence:
+        if (e.attribute == "mail_date" and e.detail.get("direction") == "inbound" and not e.detail.get("in_quote")
+                and str(e.entity.get("po_id")) in erp_dates and str(e.value) > str(e.as_of)[:10]):
+            key = (str(e.entity["po_id"]), e.detail["message_id"])
+            if key not in latest or str(e.value) > str(latest[key].value):
+                latest[key] = e
+    by_order: dict[str, list[EvidenceItem]] = {}
+    for (po_id, _), e in sorted(latest.items(), key=lambda kv: (kv[0][0], kv[1].detail["sent_at"])):
+        if str(e.value) not in erp_dates[po_id]:
+            by_order.setdefault(po_id, []).append(e)
+    for po_id, items in sorted(by_order.items()):
+        def said(e: EvidenceItem) -> str:
+            cues = "; ".join(f"{k}: {', '.join(v)}" for k, v in (e.detail.get("cues") or {}).items())
+            return f"{e.value} ({e.detail['message_id']}, sent {str(e.as_of)[:10]}" + (f", cues - {cues}" if cues else "") + ")"
+
+        signals.append(Signal(
+            kind="supplier_date_differs", key=po_id, entity={"po_id": po_id}, evidence_ids=[e.id for e in items],
+            values=[{"date": e.value, "message_id": e.detail["message_id"], "sent_at": e.detail["sent_at"], "cues": e.detail.get("cues") or {},
+                     "sentence": e.quote, "evidence_id": e.id} for e in items],
+            summary=f"Supplier mail on {po_id} gives a date other than the ERP's promised date ({', '.join(sorted(erp_dates[po_id]))}): "
+                    + "; ".join(said(e) for e in items[:SHOWN_IN_SUMMARY]) + "."))
 
     # --- stale system records, old physical counts, quantities with no unit (one signal per source) ----------------------
     stale: dict[str, dict[tuple, tuple[int, EvidenceItem]]] = {}

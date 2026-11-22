@@ -377,7 +377,7 @@ def test_penalty_input_validation():
 # ---- server (stdio) ---------------------------------------------------------
 
 EXPECTED_TOOLS = {"convert_units", "days_between", "explode_requirements", "availability_waterfall", "days_of_cover",
-                  "contract_penalty"}
+                  "contract_penalty", "supplier_reliability"}
 
 
 async def _session_calls():
@@ -416,3 +416,23 @@ def test_bulk_waterfall_refuses_a_row_of_another_material_or_one_that_does_not_s
     _raises("invalid_input", calc.availability_waterfall_bulk, [wrong_stock])
     mine = {**item, "inbound": [{**po, "material_id": "A"}]}
     assert calc.availability_waterfall_bulk([mine], needed_by="2026-12-01")["result"]["materials"][0]["inbound_by_needed_by"] == 683.5
+
+
+def test_supplier_reliability_normalises_the_scale_and_never_turns_no_history_into_zero():
+    r = calc.supplier_reliability(on_time=0.71, avg_delay_days=4.8, pos_delivered=7, promised_date="2026-10-30",
+                                  last_reviewed="2026-10-05", as_of="2026-10-19")
+    assert r["result"]["on_time_percent"] == 71.0 and r["result"]["expected_date"] == "2026-11-04" and r["result"]["review_stale"] is False
+    assert any("average delay" in a for a in r["assumptions"]) and any("fraction" in a for a in r["assumptions"])
+    pct = calc.supplier_reliability(on_time=95, on_time_unit="%")["result"]
+    assert pct["on_time_share"] == 0.95 and calc.supplier_reliability(on_time=95)["result"]["on_time_share"] == 0.95
+    blank = calc.supplier_reliability()
+    assert blank["result"]["insufficient_history"] is True and "on_time_share" not in blank["result"] and "no delivery history" in blank["warnings"][0]
+
+
+def test_supplier_reliability_flags_a_stale_review_and_refuses_impossible_input():
+    old = calc.supplier_reliability(on_time=0.95, last_reviewed="2026-06-30", as_of="2026-10-19")
+    assert old["result"]["review_age_days"] == 111 and old["result"]["review_stale"] is True and "111 days" in old["warnings"][0]
+    _raises("invalid_input", calc.supplier_reliability, on_time=140)
+    _raises("invalid_input", calc.supplier_reliability, on_time=0.9, on_time_unit="pct")
+    _raises("invalid_input", calc.supplier_reliability, avg_delay_days=-1)
+    _raises("invalid_input", calc.supplier_reliability, on_time=0.9, avg_delay_days=2, promised_date="soon")

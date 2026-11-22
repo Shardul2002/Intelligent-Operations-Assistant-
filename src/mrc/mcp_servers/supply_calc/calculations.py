@@ -329,6 +329,70 @@ def availability_waterfall_bulk(
     return _ok("availability_waterfall", {"materials": materials}, assumptions, warnings)
 
 
+# ---- supplier reliability (QF4; project.md D40) ---------------------------------
+
+STALE_REVIEW_DAYS = 90  # a scorecard review older than this is flagged (a flag, not a rule: the agent decides what it means)
+
+
+def supplier_reliability(
+    on_time: float | None = None,
+    on_time_unit: str | None = None,
+    avg_delay_days: float | None = None,
+    pos_delivered: float | None = None,
+    promised_date: str | None = None,
+    last_reviewed: str | None = None,
+    as_of: str | None = None,
+    stale_review_after_days: int = STALE_REVIEW_DAYS,
+) -> dict[str, Any]:
+    """A supplier's delivery record as one normalised result, from a scorecard row's figures.
+
+    on_time is a share written as a fraction (0.92) or a percentage (95, or unit '%'): it is returned as both. No on_time means no
+    history, which is reported as such and never as zero. With a promised date, the expected date is that date plus the average
+    delay in days: a stated assumption from history, not a promise by the supplier. With last_reviewed and as_of, the age of the
+    review is returned and flagged when it exceeds stale_review_after_days.
+    """
+    assumptions: list[str] = []
+    warnings: list[str] = []
+    result: dict[str, Any] = {"insufficient_history": on_time is None and avg_delay_days is None}
+    if on_time is not None:
+        raw = _number(on_time, "on_time")
+        if on_time_unit not in (None, "%"):
+            raise CalcError("invalid_input", f"on_time_unit must be '%' or omitted, got {on_time_unit!r}")
+        if raw < 0 or raw > 100:
+            raise CalcError("invalid_input", f"on_time must be between 0 and 100, got {raw:g}")
+        if on_time_unit == "%":
+            share = raw / 100
+        elif raw <= 1:
+            share = raw
+            assumptions.append(f"on_time {raw:g} read as a fraction (0 to 1); pass the unit '%' if it is a percentage")
+        else:
+            share = raw / 100
+            assumptions.append(f"on_time {raw:g} read as a percentage because it is above 1")
+        result["on_time_share"], result["on_time_percent"] = round(share, 4), round(share * 100, 2)
+    if avg_delay_days is not None:
+        delay = _number(avg_delay_days, "avg_delay_days")
+        if delay < 0:
+            raise CalcError("invalid_input", "avg_delay_days must not be negative")
+        result["avg_delay_days"] = delay
+    if pos_delivered is not None:
+        result["pos_delivered"] = _number(pos_delivered, "pos_delivered")
+    if result["insufficient_history"]:
+        warnings.append("no delivery history: nothing is known about this supplier, which is not the same as a perfect or a poor record")
+    if promised_date is not None:
+        if "avg_delay_days" not in result:
+            warnings.append("no average delay, so no expected date was computed")
+        else:
+            promised = _date(promised_date, "promised_date")
+            result["expected_date"] = (promised + timedelta(days=round(result["avg_delay_days"]))).isoformat()
+            assumptions.append("expected date = promised date + the supplier's average delay in days (history, not a promise)")
+    if last_reviewed is not None and as_of is not None:
+        age = (_date(as_of, "as_of") - _date(last_reviewed, "last_reviewed")).days
+        result["review_age_days"], result["review_stale"] = age, age > stale_review_after_days
+        if age > stale_review_after_days:
+            warnings.append(f"the scorecard review is {age} days old (more than {stale_review_after_days})")
+    return _ok("supplier_reliability", result, assumptions, warnings)
+
+
 # ---- contract penalty (QF1 exposure; CH8) --------------------------------------
 
 DAYS_PER_WEEK = 7

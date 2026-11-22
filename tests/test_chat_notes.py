@@ -115,3 +115,9 @@ def test_server_lists_tools_and_answers(db):
     tools, result = asyncio.run(_over_stdio())
     assert tools == {"get_chat_thread", "get_meeting_minutes", "search_chat"}
     assert result["count"] == 1 and any(not a["has_owner"] for a in result["rows"][0]["action_items"])
+
+
+def test_chat_search_rows_say_where_the_message_sits_in_its_thread(db):
+    row = next(r for r in q.search_chat("hold", channel="#stores-a")["rows"] if r["id"] == "CHT-T001-M1")
+    assert (row["message_number"], row["thread_message_count"]) == (1, 6)
+    assert all("message_number" not in r for r in q.search_chat("hold")["rows"] if r["kind"] == "minutes")

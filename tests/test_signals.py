@@ -114,3 +114,38 @@ def test_reservations_that_do_not_change_availability_or_have_no_calculation_are
     assert detect_unused_reservations([_reservation(1)], [], CFG) == []
     other_tool = CalcResult(id="calc_1", tool="convert_units", args={"items": [_item()]}, result={})
     assert detect_unused_reservations([_reservation(1)], [other_tool], CFG) == []
+
+
+def _mail_evidence():
+    """ERP open lines for the first eight materials plus every email thread, mapped to evidence the way the agent's loop does."""
+    import json
+
+    from mrc.eval.evidence_keys import Retrieved
+    from mrc.mcp_servers.emails import queries as em
+    from mrc.mcp_servers.erp_sql import queries as eq
+
+    mats = [f"MAT-02{n:02d}" for n in range(0, 8)]
+    calls = [("erp_sql", "get_open_pos", {"material_ids": mats}, json.dumps(eq.get_open_pos_bulk(mats)))]
+    calls += [("emails", "get_thread", {"thread_id": t["thread_id"]}, json.dumps(em.get_thread(t["thread_id"]))) for t in em._threads()]
+    return Retrieved(calls).evidence
+
+
+def test_supplier_mail_that_gives_another_date_than_the_erp_is_flagged_with_its_cues():
+    from mrc.agent.config import load_config
+    from mrc.agent.signals import detect
+
+    found = {s.key: s for s in detect(_mail_evidence(), "2026-10-19", load_config()) if s.kind == "supplier_date_differs"}
+    assert set(found) == {"PO-4001", "PO-4003", "PO-4006"}  # the confirmations, the offer that ends 'otherwise 4 Nov stands' and the rest are not
+    po1 = found["PO-4001"]
+    assert [v["date"] for v in po1.values] == ["2026-11-24", "2026-11-24"] and "disregard" in po1.values[0]["cues"]["correction"]
+    assert "ERP's promised date (2026-11-10)" in po1.summary and "EML-T005-M1" in po1.summary
+    assert found["PO-4003"].values[0]["cues"]["hedging"] == ["tentatively"]  # the hedged week, then the firm correction
+
+
+def test_a_quoted_old_date_and_a_date_in_the_past_are_not_a_difference():
+    from mrc.agent.config import load_config
+    from mrc.agent.signals import detect
+
+    quoted = [s for s in detect(_mail_evidence(), "2026-10-19", load_config()) if s.kind == "supplier_date_differs" and s.key == "PO-4001"][0]
+    assert all("EML-T005-M2" not in v["message_id"] for v in quoted.values)  # our own message is outbound
+    assert "2026-10-17" not in [v["date"] for v in quoted.values]  # 'disregard our mail of 17 Oct': a past date

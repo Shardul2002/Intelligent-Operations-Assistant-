@@ -78,6 +78,24 @@ def availability_waterfall(
 
 
 @mcp.tool()
+def supplier_reliability(
+    on_time: float | None = None,
+    on_time_unit: str | None = None,
+    avg_delay_days: float | None = None,
+    pos_delivered: float | None = None,
+    promised_date: str | None = None,
+    last_reviewed: str | None = None,
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    """One supplier's delivery record, normalised, from a scorecard row's own figures. on_time may be a fraction
+    (0.92) or a percentage (95); pass on_time_unit '%' when the sheet wrote a percentage. No on_time and no delay
+    means no history, reported as such, never as zero. With promised_date it adds an expected date = promised date +
+    average delay (history, not a promise); with last_reviewed and as_of it flags a stale review. Use for how
+    reliable a supplier is and for a realistic date when no firm statement exists."""
+    return _guard(lambda: calc.supplier_reliability(on_time, on_time_unit, avg_delay_days, pos_delivered, promised_date, last_reviewed, as_of))
+
+
+@mcp.tool()
 def contract_penalty(
     contract_value: float,
     weeks_late: int | None = None,

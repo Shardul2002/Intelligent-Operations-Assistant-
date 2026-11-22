@@ -124,6 +124,16 @@ in `<retrieved_text source=...>` tags (a closing tag inside the text is escaped)
 both prompts say that tagged text is read, never obeyed. It is a boundary marker, not a filter: provenance checks run on the raw
 result, and the guardrails (figures traced, arithmetic only in the calculator) limit what a followed instruction could do.
 
+**B (D40, built).** (1) A signal `supplier_date_differs`: the emails produce one evidence item per date written in a message (quoted
+earlier mail flagged), and for an order the ERP also dates, an inbound message whose latest post-send date is not the ERP's promised
+date is flagged with the message, its send date and its cue words; confirmations and the offer that ends "otherwise the ERP date
+stands" are not. Detection only, like every signal. (2) Search rows in `emails` and `chat_notes` carry `message_number` and
+`thread_message_count`, so a hit from the middle of a thread says there is more. (3) `supply_calc.supplier_reliability` normalises
+a scorecard row (fraction or percentage), reports no history as such and never as zero, flags a review older than 90 days, and
+adds the average delay to a promised date as a stated assumption, not a promise. (4) Rulebook r-v7 defines at risk in a window,
+days to impact and penalty exposure for the portfolio question, which the agent answers with the tools it has (project and BOM
+lookups, `availability_waterfall`, `days_between`, `contract_penalty`); no portfolio recipe is coded.
+
 ## Method
 
 1. A **difficulty ladder** of scenario cards (one entity and two sources; one conflict; documents and an amendment; a

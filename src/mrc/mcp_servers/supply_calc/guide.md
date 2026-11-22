@@ -8,3 +8,4 @@
 - Bad input returns a structured error (`invalid_input`, `unknown_unit`, `incompatible_units`).
 - It does no reconciliation: if two sources disagree, decide which figures to pass in.
 - `availability_waterfall` takes any number of materials per call, each in its own target unit; reservation and inbound rows must name their material.
+- `supplier_reliability` normalises a scorecard row; a blank is no history, not zero.

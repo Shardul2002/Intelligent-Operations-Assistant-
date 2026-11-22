@@ -174,8 +174,10 @@ def search_chat(query: str, channel: str | None = None) -> dict[str, Any]:
     for score, i, extra in scored[:MAX_ROWS]:
         kind, t, m = entries[i]
         base = ({"kind": "chat", "id": m["message_id"], "thread_id": t["thread_id"], "channel": t["channel"], "at": m["sent_at"],
-                 "author": m["author"], "snippet": " ".join(m["text"].split())[:SNIPPET_CHARS]} if kind == "chat" else
+                 "author": m["author"], "message_number": next(n for n, x in enumerate(t["messages"], start=1) if x["message_id"] == m["message_id"]),
+                 "thread_message_count": len(t["messages"]), "snippet": " ".join(m["text"].split())[:SNIPPET_CHARS]} if kind == "chat" else
                 {"kind": "minutes", "id": t["minutes_id"], "title": t["title"], "at": t["meeting_date"],
                  "snippet": " ".join(t["body"].split())[:SNIPPET_CHARS]})
         rows.append({**base, "score": round(score, 4) if isinstance(score, float) else score, **extra})
-    return _ok(f"search~'{query}'", rows, ["snippets only; use get_chat_thread or get_meeting_minutes for the full text"], len(scored) > MAX_ROWS)
+    return _ok(f"search~'{query}'", rows, ["snippets only; use get_chat_thread or get_meeting_minutes for the full text; a chat message may be followed by later ones "
+                                  "in its thread (message_number of thread_message_count) that change its meaning"], len(scored) > MAX_ROWS)
