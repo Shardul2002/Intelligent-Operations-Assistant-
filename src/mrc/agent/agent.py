@@ -87,6 +87,7 @@ class _Run:
         self.calcs: list[CalcResult] = []
         self.data: list[tuple[str, str, dict[str, Any], str]] = []  # (ref, 'server.tool', args, result) of data calls
         self.seen = guardrails.Provenance()
+        self.seen.add_text("question", self.context)
         self.book = guardrails.SignalBook()
         self.violations: list[str] = []
 
@@ -163,6 +164,9 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
         with tracer.stage("verifier", attempt) as stage:
             problems = [f"{b} appears in no result; remove it or use a number from key_numbers"
                         for b in verifier.unsupported(" ".join([wording.headline, *wording.why]), nums, dates)]
+            labels = " ".join(f"{k.label} {k.text}" for k in sub.key_numbers)
+            problems += [f"{g} appears in no result; remove it or use a name from the results"
+                         for g in verifier.ungrounded_names(" . ".join([wording.headline, *wording.why]), run.seen.corpus() + " " + labels)]
             if answer and not verifier.states(wording.headline, answer.value):
                 problems.append(f"the headline must state the answer figure {answer.text}")
             stage.done("The wording is supported and states the answer figure" if not problems else "; ".join(problems),
@@ -174,7 +178,8 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
     if wording is None:
         wording = composer.template_wording(sub.verdict, comp)
     return AnswerCard(verdict=sub.verdict, confidence=confidence, headline=wording.headline, key_numbers=sub.key_numbers,
-                      why=wording.why, conflicts_and_caveats=caveats, not_verified=sub.not_verified, trace_id=tracer.trace_id)
+                      why=wording.why, conflicts_and_caveats=caveats, not_verified=sub.not_verified, actions=sub.actions,
+                      do_nothing=sub.do_nothing, escalation=sub.escalation, trace_id=tracer.trace_id)
 
 
 def _caveats(run: _Run, sub: Submission) -> list[str]:

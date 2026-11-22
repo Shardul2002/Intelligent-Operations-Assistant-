@@ -73,6 +73,26 @@ def states(text: str, value: Any) -> bool:
     return str(value).lower() in text.lower()
 
 
+# Words that may start or sit in a name phrase without being part of the name. All-capital tokens (ERP, NO, INR, SQL) are skipped too.
+_NOT_NAME = {"project", "supplier", "contract", "material", "store", "order", "purchase", "the", "a", "an", "our", "this", "that", "these",
+             "those", "if", "use", "do", "not", "and", "or", "for", "with", "in", "on", "at", "by", "to", "of", "verdict", "excel", "erp",
+             "assumption", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march",
+             "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+_NAME = re.compile(r"\b[A-Z][A-Za-z&]*(?:\s+[A-Z][A-Za-z&]*)+\b")
+
+
+def ungrounded_names(text: str, corpus: str) -> list[str]:
+    """Names (two or more capitalised words in a row) that no result, the question or the card's own labels contains. An invented
+    supplier ('Apex Components' for 'Apex Cables' and 'Precision Components') is caught because the phrase as a whole must appear;
+    a title-case label is only allowed when it is in `corpus`. Words in _NOT_NAME and all-capital tokens do not count as part of a name."""
+    haystack, bad = corpus.lower(), []
+    for m in _NAME.finditer(text):
+        words = [w for w in m.group().split() if w.lower() not in _NOT_NAME and not w.isupper()]
+        if words and " ".join(words).lower() not in haystack:
+            bad.append(" ".join(words))
+    return list(dict.fromkeys(bad))
+
+
 def unsupported(text: str, nums: set[float], dates: set[str]) -> list[str]:
     """Numbers and dates in `text` that no result supports."""
     bad = [d for d in _DATE.findall(text) if d not in dates]

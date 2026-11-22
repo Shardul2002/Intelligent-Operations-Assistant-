@@ -82,7 +82,7 @@ def run(tracer: Tracer, state: Any, question: str, cfg: AgentConfig, more_allowe
                 return None
             reason = f"Your reply was not valid ({' '.join(str(exc).split())[:200]}). Reply with ONLY the corrected JSON object."
         else:
-            problems = guardrails.check_answer(sub, state.seen, state.book.current)
+            problems = guardrails.check_answer(sub, state.seen, state.book.current, state.calcs, can_gather=more_allowed)
             if not problems:
                 return sub
             if last:

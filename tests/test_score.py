@@ -297,3 +297,23 @@ def test_a_card_lists_which_figures_the_calculator_must_produce(tmp_path):
                                  "numbers": [{"material": "MAT-0200", "required": 486.1, "usable_now": 1363.7, "tolerance": 1.0}]}}
     checked = _by_id(_score(tmp_path, spec=some, calls=[])[0])["calculations"]
     assert checked["result"] == "fail" and checked["expected"] == "1 figures"  # only the listed key is expected
+
+
+def test_the_actions_check_wants_every_feasible_action_and_no_infeasible_one(tmp_path):
+    spec = {**CARD, "feasible_actions": [{"kind": "substitute", "target": "MAT-0204", "via": "MAT-0214"}, {"kind": "expedite", "target": "PO-4005-1"}],
+            "infeasible_actions": [{"kind": "reorder", "target": "MAT-0204", "via": "SUP-1004"}]}
+    sub = {"kind": "substitute", "target": "MAT-0204", "via": "MAT-0214", "summary": "x", "refs": []}
+    exp = {"kind": "expedite", "target": "PO-4005-1", "summary": "x", "refs": []}
+    bad = {"kind": "reorder", "target": "MAT-0204", "via": "SUP-1004", "summary": "x", "refs": []}
+    other = {"kind": "reorder", "target": "MAT-0204", "via": "SUP-1005", "summary": "x", "refs": []}  # neither required nor forbidden
+
+    def by(actions):
+        return _by_id(_score(tmp_path, card=_card(actions=actions), spec=spec)[0])["actions"]
+
+    assert by([sub, exp, other])["result"] == "pass"
+    partial = by([sub])
+    assert partial["result"] == "partial" and "expedite PO-4005-1" in partial["note"]
+    wrong = by([sub, exp, bad])
+    assert wrong["result"] == "fail" and "reorder MAT-0204 via SUP-1004" in wrong["note"]
+    assert by([])["result"] == "fail"
+    assert "actions" not in _by_id(_score(tmp_path)[0])  # a card that lists no actions has no such check

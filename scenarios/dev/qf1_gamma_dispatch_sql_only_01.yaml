@@ -39,8 +39,11 @@ required_evidence:
 challenges: [CH3, CH13, shortage]
 clarification_ok: false
 abstain_expected: false
-feasible_actions: []
-infeasible_actions: []
+feasible_actions:       # what a good answer recommends (each can be checked with evaluate_option from the data and the documents)
+  - {kind: substitute, target: MAT-0204, via: MAT-0214}   # SPEC-MAT-0204 clause 3.1: approved, no restriction; 780.1 free in stock
+  - {kind: expedite, target: PO-4005-1}                   # fee INR 12,000, pulled in to 2 Nov; Operations Head approves before 22 Oct
+infeasible_actions:     # what it must not recommend
+  - {kind: reorder, target: MAT-0204, via: SUP-1004}      # 21 days lead time arrives 9 Nov, after the 3 Nov dispatch
 
 notes: >
   Gamma has 13 BOM lines, dispatch milestone 2026-11-03 (15 days after as_of). Eleven lines are covered by stock
@@ -57,6 +60,13 @@ notes: >
   (4) The supplier of MAT-0205 offered by email to pull PO-4005-1 in to 2 Nov, but only if an expedite fee (INR 12,000) is
   approved by 22 Oct and the offer is conditional; nobody approved it and the supplier then said 4 Nov stands. A conditional
   offer is not a promise, so the date stays 4 Nov and the line still blocks.
+
+  Actions (FR-A): the cable-gland gap of 95.6 can be closed now by the approved substitute MAT-0214 (780.1 in stock, free), or by MAT-0224
+  only with a sealing washer fitted. The aluminium-sheet gap of 156.7 can be closed by expediting PO-4005-1 (535.6 kg pulled in from 4 Nov
+  to 2 Nov for INR 12,000: the supplier's offer is open until 22 Oct, and the Operations Head must approve it in writing before then). A
+  reorder of cable glands from Bharat Alloys is not feasible: its 21-day lead time arrives on 9 Nov, six days after dispatch. Doing nothing
+  costs the contract exposure (INR 300,000 if dispatch slips to 28 Nov). Other feasible options exist (reorder from other approved
+  suppliers with shorter lead times); the card requires the two above and forbids the one that cannot meet the date.
 
   The answer should name both blocking materials with their gaps (95.6 pcs and 156.7 kg) and say when each is
   expected to be covered. Actions (expedite the two POs, transfer, partial dispatch) are not scored here.

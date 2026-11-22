@@ -329,6 +329,125 @@ def availability_waterfall_bulk(
     return _ok("availability_waterfall", {"materials": materials}, assumptions, warnings)
 
 
+# ---- actions: is an option feasible, what does it do, and which is best (FR-A2 to A4; project.md D41) ----------------------
+
+OPTION_KINDS = ("expedite", "substitute", "reorder")
+
+
+def evaluate_option(
+    kind: str,
+    gap_qty: float,
+    needed_by: str,
+    as_of: str,
+    option_qty: float,
+    arrives_on: str | None = None,
+    lead_time_days: float | None = None,
+    act_by: str | None = None,
+    moq: float | None = None,
+    unit_cost: float | None = None,
+    fee: float | None = None,
+    approver: str | None = None,
+    conditions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Whether one way of closing a shortage is feasible, and what it would do. Deterministic: the caller passes the facts it read
+    (the dates, the quantity available, the minimum order, the fee, the approving role, any condition) and gets the arithmetic and the
+    checks back; nothing is looked up here.
+
+    kind: 'expedite' (a purchase order delivered earlier: arrives_on is the pulled-in date, act_by the supplier's deadline, fee
+    the charge), 'substitute' (stock of an approved alternative: arrives_on omitted means on hand now), or 'reorder' (a new
+    order: lead_time_days, moq, unit_cost). It is feasible only if the deadline to act has not passed and the supply arrives by
+    needed_by. A missing approval is not a violation: it is reported as needs_approval, with the role, for the caller to state.
+    """
+    if kind not in OPTION_KINDS:
+        raise CalcError("invalid_input", f"kind must be one of {list(OPTION_KINDS)}, got {kind!r}")
+    gap, qty = _number(gap_qty, "gap_qty"), _number(option_qty, "option_qty")
+    if gap <= 0:
+        raise CalcError("invalid_input", "gap_qty must be positive: there is no shortage to close")
+    if qty < 0:
+        raise CalcError("invalid_input", "option_qty must not be negative")
+    today, due = _date(as_of, "as_of"), _date(needed_by, "needed_by")
+    assumptions: list[str] = []
+    violations: list[str] = []
+
+    order_qty = qty
+    if moq is not None and kind == "reorder":
+        minimum = _number(moq, "moq")
+        order_qty = max(qty, minimum)
+        if order_qty != qty:
+            assumptions.append(f"ordered quantity raised from {_q(qty)} to the minimum order quantity {_q(minimum)}")
+    if arrives_on is not None:
+        arrives = _date(arrives_on, "arrives_on")
+    elif lead_time_days is not None:
+        arrives = today + timedelta(days=round(_number(lead_time_days, "lead_time_days")))
+        assumptions.append(f"arrival = as of date + lead time of {_q(_number(lead_time_days, 'lead_time_days'))} days")
+    elif kind == "substitute":
+        arrives = today
+        assumptions.append("a substitute is stock on hand: available as of the as-of date")
+    else:
+        raise CalcError("invalid_input", f"{kind} needs arrives_on or lead_time_days")
+    if act_by is not None:
+        deadline = _date(act_by, "act_by")
+        if deadline < today:
+            violations.append(f"the deadline to act ({deadline.isoformat()}) has passed")
+    else:
+        deadline = None
+    if arrives > due:
+        violations.append(f"arrives {arrives.isoformat()}, {(arrives - due).days} day(s) after the needed-by date {due.isoformat()}")
+
+    covered = min(order_qty, gap)
+    cost = None
+    if fee is not None or unit_cost is not None:
+        cost = _q((_number(fee, "fee") if fee is not None else 0.0) + (_number(unit_cost, "unit_cost") * order_qty if unit_cost is not None else 0.0))
+    result = {
+        "kind": kind, "feasible": not violations, "violations": violations, "gap_qty": _q(gap), "order_qty": _q(order_qty),
+        "gap_closed": _q(covered), "remaining_gap": _q(gap - covered), "closes_gap": covered >= gap,
+        "arrives_on": arrives.isoformat(), "days_before_needed_by": (due - arrives).days, "act_by": deadline.isoformat() if deadline else None,
+        "days_left_to_act": (deadline - today).days if deadline else None, "cost": cost,
+        "needs_approval": approver, "conditions": list(conditions or []),
+    }
+    return _ok("evaluate_option", result, assumptions, [])
+
+
+def compare_options(options: list[dict[str, Any]], do_nothing_exposure: float | None = None) -> dict[str, Any]:
+    """Rank evaluated options on explicit criteria. `options` are the `result` objects of evaluate_option, each with a `label` the
+    caller adds. Infeasible options are excluded and listed with why; the rest are ordered by (1) closes the whole gap, (2) lower
+    cost (a substitute in stock costs nothing; another option with no stated cost ranks after those with one), (3) earlier arrival,
+    (4) fewer conditions and approvals. 'Do nothing' is added with its exposure when given."""
+    if not isinstance(options, list) or not options:
+        raise CalcError("invalid_input", "options must be a non-empty list of evaluate_option results, each with a label")
+    seen: set[str] = set()
+    for i, o in enumerate(options):
+        if not isinstance(o, dict) or not o.get("label") or "feasible" not in o or "arrives_on" not in o:
+            raise CalcError("invalid_input", f"options[{i}] must be an evaluate_option result with a label")
+        if o["label"] in seen:
+            raise CalcError("invalid_input", f"options[{i}]: label {o['label']!r} is used twice")
+        seen.add(o["label"])
+    feasible = [o for o in options if o["feasible"]]
+    def spend(o: dict[str, Any]) -> float:  # stock of a substitute on hand costs nothing; any other option with no stated cost ranks after those with one
+        return o["cost"] if o.get("cost") is not None else (0.0 if o.get("kind") == "substitute" else float("inf"))
+
+    ordered = sorted(feasible, key=lambda o: (not o.get("closes_gap"), spend(o), o["arrives_on"],
+                                              len(o.get("conditions") or []) + (1 if o.get("needs_approval") else 0), o["label"]))
+    ranking = [{"rank": n, "label": o["label"], "kind": o.get("kind"), "closes_gap": o.get("closes_gap"), "gap_closed": o.get("gap_closed"),
+                "cost": o.get("cost"), "arrives_on": o["arrives_on"], "conditions": o.get("conditions") or [],
+                "needs_approval": o.get("needs_approval")} for n, o in enumerate(ordered, start=1)]
+    result: dict[str, Any] = {
+        "criteria": ["closes the whole gap", "lower cost", "earlier arrival", "fewer conditions and approvals"],
+        "ranking": ranking,
+        "excluded": [{"label": o["label"], "violations": o["violations"]} for o in options if not o["feasible"]],
+    }
+    warnings = []
+    if not ranking:
+        warnings.append("no option is feasible: say so and escalate rather than recommending one")
+    if do_nothing_exposure is not None:
+        exposure = _number(do_nothing_exposure, "do_nothing_exposure")
+        result["do_nothing"] = {"exposure": _q(exposure), "gap_closed": 0.0}
+        dearer = [r["label"] for r in ranking if r["cost"] is not None and r["cost"] > exposure]
+        if dearer:
+            warnings.append(f"costs more than the exposure of doing nothing ({_q(exposure)}): {', '.join(dearer)}")
+    return _ok("compare_options", result, ["ranking criteria are applied in the order listed"], warnings)
+
+
 # ---- supplier reliability (QF4; project.md D40) ---------------------------------
 
 STALE_REVIEW_DAYS = 90  # a scorecard review older than this is flagged (a flag, not a rule: the agent decides what it means)

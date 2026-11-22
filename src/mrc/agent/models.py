@@ -69,6 +69,36 @@ class KeyNumber(BaseModel):
         return [r.strip().strip("[]()").strip() for r in refs]
 
 
+class Action(BaseModel):
+    """One recommended way to close a shortage (FR-A). It is only ever shown when an evaluate_option result it cites says feasible."""
+
+    kind: Literal["expedite", "substitute", "reorder"]
+    target: str  # the short material, or the PO line for an expedite
+    via: str | None = None  # the substitute material, or the supplier to reorder from
+    summary: str  # one sentence: what to do; its figures and dates come from the cited results
+    effect: str | None = None  # gap closed, new date and cost as the result shows them
+    owner_role: str | None = None  # the role the documents name, if one does
+    act_by: str | None = None  # latest date to act (ISO), from the results
+    approval: str | None = None  # the role whose written approval is needed
+    conditions: list[str] = Field(default_factory=list)
+    refs: list[str] = Field(default_factory=list)  # must include the evaluate_option result (calc_N) that says feasible
+
+    @field_validator("refs")
+    @classmethod
+    def _bare_refs(cls, refs: list[str]) -> list[str]:
+        return [r.strip().strip("[]()").strip() for r in refs]
+
+
+class DoNothing(BaseModel):
+    summary: str  # what happens if nothing is done, with its exposure
+    refs: list[str] = Field(default_factory=list)
+
+    @field_validator("refs")
+    @classmethod
+    def _bare_refs(cls, refs: list[str]) -> list[str]:
+        return [r.strip().strip("[]()").strip() for r in refs]
+
+
 class AnswerCard(BaseModel):
     verdict: Verdict
     confidence: Confidence
@@ -77,6 +107,9 @@ class AnswerCard(BaseModel):
     why: list[str]
     conflicts_and_caveats: list[str]
     not_verified: list[str] = Field(default_factory=list)
+    actions: list[Action] = Field(default_factory=list)  # ranked; none is shown unless it is feasible
+    do_nothing: DoNothing | None = None
+    escalation: str | None = None  # when no action is feasible: who should decide
     trace_id: str | None = None
 
 
@@ -108,6 +141,9 @@ class Submission(BaseModel):
     disclosed: list[Disclosure] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     not_verified: list[str] = Field(default_factory=list)
+    actions: list[Action] = Field(default_factory=list)
+    do_nothing: DoNothing | None = None
+    escalation: str | None = None
 
 
 class Gap(BaseModel):

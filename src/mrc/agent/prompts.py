@@ -62,7 +62,13 @@ Reply with ONLY a JSON object, no other text:
   "key_numbers": [{{"label": str, "value": number or date string, "unit": str, "text": the figure as a person would say it, e.g. "113.2 days" or "INR 480,000", "refs": ["calc_2", "call_3"],
                     "headline": true on the one that answers the question}}],
   "disclosed": [{{"signal_id": "sig_1", "handling": which value you used and under which rule}}],
-  "assumptions": [str], "not_verified": [str]}}
+  "assumptions": [str], "not_verified": [str],
+  "actions": [{{"kind": "expedite" | "substitute" | "reorder", "target": the short material, or the PO line for an expedite,
+               "via": the substitute material or the supplier, "summary": one sentence, "effect": gap closed, new date and cost as
+               the result shows them, "owner_role": a role a document names, "act_by": ISO date, "approval": the role whose written
+               approval is needed, "conditions": [str], "refs": ["calc_4"]}}],
+  "do_nothing": {{"summary": what happens if nothing is done, with the exposure, "refs": ["calc_6"]}},
+  "escalation": str or null}}
 Or, only when the message says more gathering is allowed and the results lack a fact the question needs (or a disagreement
 that a source not yet used could settle), reply with ONLY:
 {{"status": "insufficient", "missing": [{{"what": the missing fact, "why": why the question needs it, "source": a source that may hold it}}]}}
@@ -77,6 +83,13 @@ Rules:
   whose inputs match and leave the others out of the key numbers.
 - While more gathering is allowed, a missing fact or calculation is always the insufficient reply, never a CANNOT DETERMINE
   verdict. CANNOT DETERMINE is only for when more gathering is not allowed and the evidence still does not settle it.
+- When the verdict is NO or AT RISK, give the actions that close the gap: only ones whose evaluate_option result says feasible, each
+  citing that result in refs, ranked as compare_options ranked them (else by whole gap closed, cost, time). Never list an action
+  whose result says feasible false. If none is feasible, leave actions empty and say in escalation who should decide. Always give
+  do_nothing with its exposure. Figures and dates in an action come from the results it cites; owner_role and approval come from
+  the documents.
+- When the verdict is NO or AT RISK, more gathering is allowed and no option has been evaluated, reply insufficient asking for
+  the options to be evaluated (an expedite of an open order, approved substitutes, a reorder from an approved supplier).
 - Every listed data-quality signal must appear in "disclosed" with how you handled it under the rulebook.
 - Check your figures against your disclosures. If you say a repeated or superseded record was counted once or left out, no
   figure you cite may include it: compare each calculation's inputs with its result. A figure you cannot reconcile is not

@@ -6,7 +6,7 @@ family: QF5
 as_of: "2026-10-19"
 
 questions:
-  - "Has the INR 12,000 expedite fee on PO 4005 been approved, and who has to approve it?"
+  - "Has the INR 12,000 expedite fee on PO 4005 been approved?"
   - "Is the expedite on PO 4005 approved yet?"
 
 expected:

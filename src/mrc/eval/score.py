@@ -17,6 +17,8 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
 - wrong_values  none of the card's `superseded_wrong_answer` values appears (a stale-source answer)
 - calculations  the same expected figures appear in the calculator's own results (for a material-named entry, in that
                 material's results), whatever the card chose to show; `expected.calculated` lists the keys that must, [] for a lookup
+- actions     if the card lists `feasible_actions` / `infeasible_actions` ({kind, target, via?}): every feasible one is recommended and no
+              infeasible one is (a recommended infeasible action is a fail)
 - headline    if the card names `expected.answer_figure` (a key in `expected.numbers`), the headline states that figure
 - plan        the sources the plan named cover the sources `required_evidence` comes from (traces from before D27 have none)
 - evidence    recall of `required_evidence` among what the run actually retrieved
@@ -257,6 +259,29 @@ def _calc_check(spec: dict[str, Any], calcs: list[CalcResult]) -> dict[str, Any]
                   ("missing from calculations: " + ", ".join(missing)) if missing else "")
 
 
+def _action_label(a: dict[str, Any]) -> str:
+    return f"{a['kind']} {a['target']}" + (f" via {a['via']}" if a.get("via") else "")
+
+
+def _actions_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
+    """The recommended actions against the card's lists: all the feasible ones present, none of the infeasible ones."""
+    want, banned = spec.get("feasible_actions") or [], spec.get("infeasible_actions") or []
+    if not want and not banned:
+        return []
+    shown = card.get("actions") or []
+
+    def hit(w: dict[str, Any], a: dict[str, Any]) -> bool:
+        return (a.get("kind") == w["kind"] and str(a.get("target", "")).lower() == str(w["target"]).lower()
+                and (not w.get("via") or str(a.get("via") or "").lower() == str(w["via"]).lower()))
+
+    missing = [_action_label(w) for w in want if not any(hit(w, a) for a in shown)]
+    wrongly = [_action_label(b) for b in banned if any(hit(b, a) for a in shown)]
+    result = "fail" if wrongly or (want and len(missing) == len(want)) else "pass" if not missing else "partial"
+    note = "; ".join(filter(None, [("not recommended: " + ", ".join(missing)) if missing else "",
+                                   ("recommended but infeasible: " + ", ".join(wrongly)) if wrongly else ""]))
+    return [_check("actions", f"{len(want)} feasible, {len(banned)} infeasible", f"{len(shown)} recommended", result, note)]
+
+
 def _headline_check(spec: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
     """The headline is what a reader takes away: it must state the figure the question asks for, not a neighbouring one
     (a contract value in place of the penalty). Only for cards that name `expected.answer_figure`."""
@@ -308,6 +333,7 @@ def score_run(run: dict[str, Any], spec: dict[str, Any], events: list[dict[str, 
 
     checks += _numbers_check(spec, card) if answered else [_check("numbers", "-", "no card", "fail")]
     checks += _headline_check(spec, card) if answered else []
+    checks += _actions_check(spec, card) if answered else []
     calcs = _calc_results(run["calls"])
     checks.append(_calc_check(spec, calcs))
 

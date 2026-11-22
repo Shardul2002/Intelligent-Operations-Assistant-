@@ -54,3 +54,13 @@ def test_a_date_written_as_people_write_it_is_supported_when_a_result_holds_that
     assert unsupported("Dispatch on November 24, 2026.", set(), dates) == [] and unsupported("Oct 22nd works", set(), dates) == []
     assert unsupported("Pulled in to 2 Nov.", set(), dates) == ["2"]  # no result holds 2 Nov
     assert unsupported("It lapses 24 Dec.", set(), dates) == ["24"]    # the day matches but the month does not
+
+
+def test_a_name_that_no_result_contains_is_caught_even_when_each_of_its_words_appears_somewhere():
+    from mrc.agent.verifier import ungrounded_names
+
+    corpus = "Precision Components Pvt Ltd; Apex Cables; Siddharth Fasteners; Gamma; Operations Head approves the fee"
+    assert ungrounded_names("Apex Components is the worst.", corpus) == ["Apex Components"]  # 'Apex' and 'Components' are both there, apart
+    assert ungrounded_names("Siddharth Fasteners slips. The Operations Head approves. Project Gamma is at risk.", corpus) == []
+    assert ungrounded_names("Verdict NO. AT RISK. ERP and Excel agree on 22 November.", corpus) == []  # capitals that are not names
+    assert ungrounded_names("Bharat Alloys quoted it.", corpus) == ["Bharat Alloys"]

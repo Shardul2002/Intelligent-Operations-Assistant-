@@ -377,7 +377,7 @@ def test_penalty_input_validation():
 # ---- server (stdio) ---------------------------------------------------------
 
 EXPECTED_TOOLS = {"convert_units", "days_between", "explode_requirements", "availability_waterfall", "days_of_cover",
-                  "contract_penalty", "supplier_reliability"}
+                  "contract_penalty", "supplier_reliability", "evaluate_option", "compare_options"}
 
 
 async def _session_calls():
@@ -436,3 +436,68 @@ def test_supplier_reliability_flags_a_stale_review_and_refuses_impossible_input(
     _raises("invalid_input", calc.supplier_reliability, on_time=0.9, on_time_unit="pct")
     _raises("invalid_input", calc.supplier_reliability, avg_delay_days=-1)
     _raises("invalid_input", calc.supplier_reliability, on_time=0.9, avg_delay_days=2, promised_date="soon")
+
+
+# ---- evaluate_option / compare_options ---------------------------------------------------------------
+
+GAP = dict(gap_qty=95.6, needed_by="2026-11-03", as_of="2026-10-19")
+
+
+def test_a_substitute_in_stock_is_feasible_now_and_a_condition_is_carried_not_judged():
+    plain = calc.evaluate_option("substitute", option_qty=780.1, **GAP)["result"]
+    assert plain["feasible"] and plain["closes_gap"] and plain["arrives_on"] == "2026-10-19" and plain["gap_closed"] == 95.6
+    cond = calc.evaluate_option("substitute", option_qty=827.6, conditions=["only with the sealing washer fitted"], **GAP)["result"]
+    assert cond["feasible"] and cond["conditions"] == ["only with the sealing washer fitted"]
+
+
+def test_a_reorder_that_arrives_after_the_needed_by_date_is_infeasible_and_the_minimum_order_is_applied():
+    res = calc.evaluate_option("reorder", option_qty=95.6, lead_time_days=21, moq=200, unit_cost=2.0, **GAP)
+    r = res["result"]
+    assert r["feasible"] is False and "6 day(s) after the needed-by date" in r["violations"][0]
+    assert r["order_qty"] == 200.0 and r["cost"] == 400.0 and any("minimum order quantity" in a for a in res["assumptions"])
+    ok = calc.evaluate_option("reorder", option_qty=95.6, lead_time_days=10, moq=50, **GAP)["result"]
+    assert ok["feasible"] and ok["order_qty"] == 95.6 and ok["cost"] is None
+
+
+def test_an_expedite_is_feasible_before_the_suppliers_deadline_and_reports_the_approval_it_needs():
+    kw = dict(gap_qty=156.7, needed_by="2026-11-03", as_of="2026-10-19", option_qty=535.6, arrives_on="2026-11-02", fee=12000, approver="Operations Head")
+    live = calc.evaluate_option("expedite", act_by="2026-10-22", **kw)["result"]
+    assert live["feasible"] and live["needs_approval"] == "Operations Head" and live["days_left_to_act"] == 3 and live["cost"] == 12000.0
+    late = calc.evaluate_option("expedite", act_by="2026-10-18", **kw)["result"]
+    assert late["feasible"] is False and "has passed" in late["violations"][0]
+
+
+def test_an_option_that_only_partly_covers_the_gap_is_feasible_and_says_what_remains():
+    part = calc.evaluate_option("substitute", option_qty=40, **GAP)["result"]
+    assert part["feasible"] and part["closes_gap"] is False and part["gap_closed"] == 40.0 and part["remaining_gap"] == 55.6
+
+
+def test_evaluate_option_refuses_bad_input():
+    _raises("invalid_input", calc.evaluate_option, "buy_elsewhere", option_qty=1, **GAP)
+    _raises("invalid_input", calc.evaluate_option, "reorder", option_qty=1, **GAP)  # no arrival and no lead time
+    _raises("invalid_input", calc.evaluate_option, "substitute", option_qty=1, gap_qty=0, needed_by="2026-11-03", as_of="2026-10-19")
+    _raises("invalid_input", calc.evaluate_option, "substitute", option_qty=-1, **GAP)
+
+
+def test_compare_options_ranks_on_stated_criteria_excludes_the_infeasible_and_includes_doing_nothing():
+    def opt(label, **kw):
+        return {**calc.evaluate_option(**kw)["result"], "label": label}
+
+    clean = opt("substitute A", kind="substitute", option_qty=780.1, **GAP)
+    washer = opt("substitute B", kind="substitute", option_qty=827.6, conditions=["needs a washer"], **GAP)
+    late = opt("reorder", kind="reorder", option_qty=95.6, lead_time_days=21, **GAP)
+    paid = opt("expedite", kind="expedite", option_qty=535.6, arrives_on="2026-11-02", fee=500000, **GAP)
+    res = calc.compare_options([washer, clean, late, paid], do_nothing_exposure=300000)
+    assert [r["label"] for r in res["result"]["ranking"]] == ["substitute A", "substitute B", "expedite"]  # no cost before a cost, fewer conditions first
+    assert res["result"]["excluded"] == [{"label": "reorder", "violations": late["violations"]}]
+    assert res["result"]["do_nothing"]["exposure"] == 300000.0 and "expedite" in res["warnings"][0]  # costs more than doing nothing
+    none = calc.compare_options([late])
+    assert none["result"]["ranking"] == [] and "no option is feasible" in none["warnings"][0]
+
+
+def test_compare_options_refuses_unlabelled_duplicate_or_malformed_options():
+    good = {**calc.evaluate_option("substitute", option_qty=100, **GAP)["result"], "label": "x"}
+    _raises("invalid_input", calc.compare_options, [])
+    _raises("invalid_input", calc.compare_options, [{k: v for k, v in good.items() if k != "label"}])
+    _raises("invalid_input", calc.compare_options, [good, dict(good)])
+    _raises("invalid_input", calc.compare_options, [{"label": "y"}])

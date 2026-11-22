@@ -13,8 +13,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from mrc.agent.models import Signal, Submission
-from mrc.agent.verifier import TOLERANCE, _dates_in, _numbers_in
+from mrc.agent.models import CalcResult, Signal, Submission
+from mrc.agent.verifier import TOLERANCE, _dates_in, _numbers_in, ungrounded_names, unsupported
 
 
 MAX_TEXT = 40  # characters: a key number's text is a figure with its unit, not a sentence or a result object
@@ -33,11 +33,21 @@ class Provenance:
 
     numbers: dict[str, set[float]] = field(default_factory=dict)
     dates: dict[str, set[str]] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)  # the words of each result (and the question), for the name check
 
     def add(self, ref: str, content: Any) -> None:
+        raw = content if isinstance(content, str) else json.dumps(content, default=str)
         content = _structured(content) if isinstance(content, str) else content
         self.numbers[ref] = set(_numbers_in(content))
         self.dates[ref] = set(_dates_in(content))
+        self.texts[ref] = raw
+
+    def add_text(self, ref: str, text: str) -> None:
+        """Text the agent was given outright (the question): usable for the name check, but not a result anything can cite."""
+        self.texts[ref] = text
+
+    def corpus(self) -> str:
+        return " ".join(self.texts.values())
 
     def known_numbers(self) -> set[float]:
         return set().union(*self.numbers.values()) if self.numbers else set()
@@ -93,9 +103,67 @@ class SignalBook:
         return fresh
 
 
-def check_answer(sub: Submission, seen: Provenance, signals: dict[str, Signal]) -> list[str]:
-    """Why a submission is not acceptable yet; an empty list means it is."""
+CAPS_AT_MEDIUM = ("source_disagreement", "supplier_date_differs", "stale_record", "old_count")  # rulebook: HIGH needs fresh, agreeing sources
+
+
+def _check_actions(sub: Submission, seen: Provenance, calcs: list[CalcResult], can_gather: bool = False) -> list[str]:
+    """An action is shown only if a cited evaluate_option result of its kind says feasible; its figures and dates trace to what it cites."""
     problems = []
+    evaluated = {c.id: c for c in calcs if c.tool == "evaluate_option"}
+    for a in sub.actions:
+        label = f"action '{a.summary[:50]}'"
+        unknown = [r for r in a.refs if r not in seen.numbers]
+        if not a.refs or unknown:
+            problems.append(f"{label} must cite the evaluate_option result (calc_N) that says it is feasible"
+                            + (f"; {', '.join(unknown)} do not exist" if unknown else ""))
+            continue
+        cited = [evaluated[r] for r in a.refs if r in evaluated]
+        if not cited:
+            problems.append(f"{label} cites no evaluate_option result: evaluate it, then cite that result")
+            continue
+        verdicts = [c for c in cited if c.result.get("kind") == a.kind]
+        if not any(c.result.get("feasible") for c in verdicts):
+            problems.append(f"{label} is not feasible according to the result it cites (or that result is for another kind of action): "
+                            "never recommend an action the evaluation says is infeasible")
+            continue
+        nums = set().union(*(seen.numbers[r] for r in a.refs))
+        dates = set().union(*(seen.dates[r] for r in a.refs))
+        bad = unsupported(" ".join(filter(None, [a.summary, a.effect])), nums, dates)
+        if bad:
+            problems.append(f"{label} states {', '.join(bad)}, which the results it cites do not contain")
+        if a.act_by and a.act_by not in dates:
+            problems.append(f"{label} gives the date to act by as {a.act_by}, which the results it cites do not contain")
+    if sub.do_nothing is not None:
+        refs = [r for r in sub.do_nothing.refs if r in seen.numbers]
+        bad = unsupported(sub.do_nothing.summary, set().union(*(seen.numbers[r] for r in refs)) if refs else set(),
+                          set().union(*(seen.dates[r] for r in refs)) if refs else set())
+        if not sub.do_nothing.refs or bad:
+            problems.append("do_nothing must cite the result its exposure comes from" + (f"; {', '.join(bad)} is not in it" if bad else ""))
+    elif sub.actions:
+        problems.append("when you recommend actions, also say what doing nothing costs (do_nothing, citing the exposure calculation)")
+    if sub.verdict in ("NO", "AT RISK") and not sub.actions:
+        if can_gather and not evaluated:
+            problems.append("the verdict is NO or AT RISK and no option was evaluated: reply with the insufficient form asking for the options "
+                            "(an expedite of an open order, approved substitutes, a reorder from an approved supplier) to be evaluated; do not escalate yet")
+        elif len((sub.escalation or "").split()) < 4:
+            problems.append("the verdict is NO or AT RISK: list the feasible actions, or say in escalation, in a sentence, why none is feasible "
+                            "and who should decide")
+    return problems
+
+
+def check_answer(sub: Submission, seen: Provenance, signals: dict[str, Signal], calcs: list[CalcResult] | None = None,
+                 can_gather: bool = False) -> list[str]:
+    """Why a submission is not acceptable yet; an empty list means it is."""
+    problems = _check_actions(sub, seen, calcs or [], can_gather)
+    prose = [*sub.assumptions, *sub.not_verified, *(a.summary for a in sub.actions), *(a.effect or "" for a in sub.actions),
+             sub.do_nothing.summary if sub.do_nothing else ""]
+    ghosts = ungrounded_names(" . ".join(prose), seen.corpus())
+    if ghosts:
+        problems.append(f"{', '.join(ghosts)} appear in no result or in the question; use the names the results give")
+    capped = sorted({s.kind for s in signals.values() if s.kind in CAPS_AT_MEDIUM})
+    if sub.confidence == "HIGH" and capped:
+        problems.append(f"confidence HIGH needs fresh sources that agree, but these were detected: {', '.join(capped)}; "
+                        "the rulebook allows MEDIUM at most")
     marked = [k.label for k in sub.key_numbers if k.headline]
     if len(marked) > 1:
         problems.append(f"{len(marked)} key numbers are marked headline ({', '.join(marked)}); mark only the one that answers the question")

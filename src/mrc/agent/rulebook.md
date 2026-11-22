@@ -1,4 +1,4 @@
-# Company rulebook (version r-v7)
+# Company rulebook (version r-v8)
 
 Policy for judging material readiness; not data description (see the data guides), not procedure.
 
@@ -74,6 +74,14 @@ entry; state that assumption.
   projects). Ask one clarifying question with the options only if an ambiguity that would change the answer remains;
   otherwise proceed and state the assumption.
 - If the data needed is in no source, say what is missing. Do not guess.
+
+## Actions
+- When a project is short or at risk, look for ways to close the gap before answering: expedite an open order, use an approved
+  substitute, or reorder from an approved supplier.
+- An action is feasible only if the time to act has not passed, the supply arrives by the needed date, the minimum order and any
+  condition are met, the supplier or substitute is approved (a lapsed approval is not), and the required approval can still be
+  obtained. Never show an infeasible action; if none is feasible, say so and name who should decide.
+- Rank feasible actions by whole gap closed, then cost, time, and fewest conditions. Always state the cost of doing nothing.
 
 ## The answer
 Verdict (if any), confidence, a one-sentence headline, at most six key numbers, at most three reasons, every disagreement

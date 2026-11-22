@@ -78,6 +78,41 @@ def availability_waterfall(
 
 
 @mcp.tool()
+def evaluate_option(
+    kind: str,
+    gap_qty: float,
+    needed_by: str,
+    as_of: str,
+    option_qty: float,
+    arrives_on: str | None = None,
+    lead_time_days: float | None = None,
+    act_by: str | None = None,
+    moq: float | None = None,
+    unit_cost: float | None = None,
+    fee: float | None = None,
+    approver: str | None = None,
+    conditions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Is one way of closing a shortage feasible, and what would it do? kind: 'expedite' (a PO delivered earlier:
+    arrives_on is the pulled-in date, act_by the supplier's deadline, fee the charge), 'substitute' (stock of an approved
+    alternative: omit arrives_on, it is on hand), or 'reorder' (lead_time_days, moq, unit_cost). Pass the facts you read, each
+    exactly as a result shows it. Returns feasible with the violations (deadline passed, arrives after needed_by), gap closed,
+    cost, arrival date, and needs_approval (the role you pass) and conditions. Never recommend an action whose result says
+    feasible false."""
+    return _guard(lambda: calc.evaluate_option(kind, gap_qty, needed_by, as_of, option_qty, arrives_on, lead_time_days, act_by, moq,
+                                               unit_cost, fee, approver, conditions))
+
+
+@mcp.tool()
+def compare_options(options: list[dict[str, Any]], do_nothing_exposure: float | None = None) -> dict[str, Any]:
+    """Rank the options you evaluated. options: the `result` objects of evaluate_option, each with a `label` you add. Infeasible
+    ones are excluded and listed with why; the rest are ranked by: closes the whole gap, lower cost, earlier arrival, fewer
+    conditions and approvals. Pass do_nothing_exposure (for example the contract penalty exposure) to include doing nothing and to
+    be warned when an option costs more than that."""
+    return _guard(lambda: calc.compare_options(options, do_nothing_exposure))
+
+
+@mcp.tool()
 def supplier_reliability(
     on_time: float | None = None,
     on_time_unit: str | None = None,

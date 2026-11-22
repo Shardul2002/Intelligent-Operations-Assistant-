@@ -214,3 +214,25 @@ def test_the_portfolio_card_follows_from_the_data_and_the_definitions(db):
     value = int(re.search(r"INR ([\d,]+)", terms["3.1"]).group(1).replace(",", ""))
     pen = calc.contract_penalty(value, days_late=slip, rate_pct_per_week=0.5, cap_pct=10, currency="INR")["result"]
     assert (pen["full_weeks_late"], pen["penalty_amount"], pen["cap_amount"]) == (card["weeks_late"], card["penalty_exposure_inr"], card["cap_inr"])
+
+
+def test_the_gamma_cards_actions_follow_from_evaluating_each_option_on_the_data(db):
+    from mrc.mcp_servers.doc_store import queries as docs
+    from mrc.mcp_servers.excel_files import queries as xl
+    from mrc.mcp_servers.supply_calc import calculations as calc
+
+    spec = _load(next(p for p in CARDS if p.stem == "qf1_gamma_dispatch_sql_only_01"))
+    kw = dict(needed_by="2026-11-03", as_of="2026-10-19")
+    cable_gap, sheet_gap = 95.6, 156.7
+    substitute = calc.evaluate_option("substitute", gap_qty=cable_gap, option_qty=_usable(db, "MAT-0214", "PRJ-1002"), **kw)["result"]
+    po_qty, promised = db.execute("SELECT qty_ordered, promised_date FROM po_lines WHERE po_line_id='PO-4005-1'").fetchone()
+    deadline = re.search(r"deadline (\d+ \w+)", next(r for r in xl.read_table("expedite_log")["rows"] if r["po_line"] == "PO4005-1")["notes"]).group(1)
+    expedite = calc.evaluate_option("expedite", gap_qty=sheet_gap, option_qty=po_qty, arrives_on="2026-11-02", act_by="2026-10-22", fee=12000,
+                                    approver="Operations Head", **kw)["result"]
+    lead = int(re.search(r"(\d+) days", docs.get_clauses("AGR-SUP-1004", clause="2.2", governing_only=True)["rows"][0]["text"]).group(1))
+    reorder = calc.evaluate_option("reorder", gap_qty=cable_gap, option_qty=cable_gap, lead_time_days=lead, **kw)["result"]
+    assert deadline == "22 Oct" and promised == "2026-11-04"
+    assert substitute["feasible"] and expedite["feasible"] and expedite["needs_approval"] == "Operations Head"
+    assert reorder["feasible"] is False and reorder["arrives_on"] == "2026-11-09"
+    assert [(a["kind"], a["target"]) for a in spec["feasible_actions"]] == [("substitute", "MAT-0204"), ("expedite", "PO-4005-1")]
+    assert [(a["kind"], a["via"]) for a in spec["infeasible_actions"]] == [("reorder", "SUP-1004")]

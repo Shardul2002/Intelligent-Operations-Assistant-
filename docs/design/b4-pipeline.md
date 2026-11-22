@@ -134,6 +134,19 @@ adds the average delay to a promised date as a stated assumption, not a promise.
 days to impact and penalty exposure for the portfolio question, which the agent answers with the tools it has (project and BOM
 lookups, `availability_waterfall`, `days_between`, `contract_penalty`); no portfolio recipe is coded.
 
+**C (D41, built).** Recommendations (FR-A) and the claim check. *Calculator:* `evaluate_option` (kind expedite, substitute or reorder; the
+facts the caller read go in, feasible and its violations come out: deadline to act passed, arrival after the needed-by date; plus gap
+closed, cost, arrival, the approval role and any condition, carried not judged) and `compare_options` (excludes the infeasible, ranks by
+whole gap closed, then cost, arrival, fewest conditions and approvals, adds do-nothing with its exposure). *Answer step:* when the
+verdict is NO or AT RISK it lists actions, each citing the `evaluate_option` result that says feasible, ranked as compared, with do-nothing
+and its exposure; if none is feasible it says so in `escalation`; if no option was evaluated and gathering is allowed it replies
+insufficient, which sends the gathering agent back (the D27 loop) to evaluate expedite, substitute and reorder. *Guardrails:* an action
+whose cited evaluation is infeasible or of another kind is refused; its figures, dates and the date to act by must be in what it cites;
+HIGH confidence is refused while a stale or disagreeing signal exists (the rulebook's rubric as a check); a name in the assumptions,
+actions or wording that appears in no result is refused (the card's own labels count as grounded for the composer). *Scorer:* an
+`actions` check against the cards' `feasible_actions` and `infeasible_actions`. Kinds not built because the data has nothing behind
+them: inter-store transfer, reallocation from another project, partial shipment, renegotiated milestone.
+
 ## Method
 
 1. A **difficulty ladder** of scenario cards (one entity and two sources; one conflict; documents and an amendment; a

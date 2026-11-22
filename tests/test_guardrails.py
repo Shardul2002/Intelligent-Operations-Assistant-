@@ -63,10 +63,10 @@ SIGNAL = Signal(kind="stale_record", key="erp_sql", summary="1 erp_sql record(s)
 
 
 def test_every_detected_signal_must_be_disclosed_by_id_with_a_handling():
-    assert "sig_1 [stale_record] is not disclosed" in check_answer(_sub(), _seen(), {"sig_1": SIGNAL})[0]
-    ok = _sub(disclosed=[Disclosure(signal_id="sig_1", handling="used the system value, stated its date")])
+    assert "sig_1 [stale_record] is not disclosed" in check_answer(_sub(confidence="MEDIUM"), _seen(), {"sig_1": SIGNAL})[0]
+    ok = _sub(confidence="MEDIUM", disclosed=[Disclosure(signal_id="sig_1", handling="used the system value, stated its date")])
     assert check_answer(ok, _seen(), {"sig_1": SIGNAL}) == []
-    blank = _sub(disclosed=[Disclosure(signal_id="sig_1", handling=" ")])
+    blank = _sub(confidence="MEDIUM", disclosed=[Disclosure(signal_id="sig_1", handling=" ")])
     assert "says nothing" in check_answer(blank, _seen(), {"sig_1": SIGNAL})[0]
     invented = _sub(disclosed=[Disclosure(signal_id="sig_7", handling="x")])
     assert "sig_7, which is not a detected signal" in check_answer(invented, _seen(), {})[0]
@@ -104,3 +104,96 @@ def test_a_key_numbers_text_must_be_a_readable_figure_not_a_result_object():
     assert "text must be the figure as a person would say it" in check_answer(_sub(key_numbers=[blob]), _seen(), {})[0]
     assert "text must be the figure" in check_answer(_sub(key_numbers=[sentence]), _seen(), {})[0]
     assert check_answer(_sub(), _seen(), {}) == []  # "1,588.6 kg" is fine
+
+
+def test_high_confidence_is_refused_while_a_stale_or_disagreeing_signal_is_detected():
+    disclosed = [Disclosure(signal_id="sig_1", handling="used the system value")]
+    problems = check_answer(_sub(confidence="HIGH", disclosed=disclosed), _seen(), {"sig_1": SIGNAL})
+    assert len(problems) == 1 and "stale_record" in problems[0] and "MEDIUM at most" in problems[0]
+    assert check_answer(_sub(confidence="MEDIUM", disclosed=disclosed), _seen(), {"sig_1": SIGNAL}) == []
+    dup = Signal(kind="possible_duplicate", key="PO-1", summary="two lines")  # a duplicate does not cap confidence
+    assert check_answer(_sub(confidence="HIGH", disclosed=[Disclosure(signal_id="sig_1", handling="counted once")]), _seen(), {"sig_1": dup}) == []
+
+
+# ---- actions (FR-A) ----
+
+def _option(kind="substitute", feasible=True):
+    from mrc.agent.models import CalcResult
+
+    return CalcResult(id="calc_2", tool="evaluate_option", args={}, result={
+        "kind": kind, "feasible": feasible, "violations": [] if feasible else ["arrives late"], "gap_closed": 95.6, "arrives_on": "2026-10-19"})
+
+
+def _with_option(**kw):
+    seen = _seen()
+    seen.add("calc_2", '{"result": {"kind": "substitute", "feasible": true, "gap_closed": 95.6, "arrives_on": "2026-10-19", "act_by": "2026-10-22"}}')
+    seen.add("calc_3", '{"result": {"exposure": 300000.0}}')
+    return seen
+
+
+def _action(**kw):
+    from mrc.agent.models import Action
+
+    base = dict(kind="substitute", target="MAT-0204", via="MAT-0214", summary="Use the approved substitute: it closes 95.6.", refs=["calc_2"])
+    return Action(**{**base, **kw})
+
+
+def _plan(**kw):
+    from mrc.agent.models import DoNothing
+
+    base = dict(verdict="NO", actions=[_action()], do_nothing=DoNothing(summary="Doing nothing costs 300000.", refs=["calc_3"]))
+    return _sub(**{**base, **kw})
+
+
+def test_a_feasible_cited_action_with_do_nothing_is_accepted():
+    assert check_answer(_plan(), _with_option(), {}, [_option()]) == []
+
+
+def test_an_action_the_evaluation_says_is_infeasible_is_refused():
+    problems = check_answer(_plan(), _with_option(), {}, [_option(feasible=False)])
+    assert len(problems) == 1 and "never recommend an action the evaluation says is infeasible" in problems[0]
+    assert "another kind of action" in check_answer(_plan(actions=[_action(kind="expedite")]), _with_option(), {}, [_option("substitute")])[0]
+
+
+def test_an_action_must_cite_an_evaluation_that_exists():
+    assert "must cite the evaluate_option result" in check_answer(_plan(actions=[_action(refs=[])]), _with_option(), {}, [_option()])[0]
+    assert "calc_9 do not exist" in check_answer(_plan(actions=[_action(refs=["calc_9"])]), _with_option(), {}, [_option()])[0]
+    assert "cites no evaluate_option result" in check_answer(_plan(actions=[_action(refs=["call_1"])]), _with_option(), {}, [_option()])[0]
+
+
+def test_figures_and_the_act_by_date_in_an_action_must_come_from_what_it_cites():
+    bad = check_answer(_plan(actions=[_action(summary="Closes 100 pcs.")]), _with_option(), {}, [_option()])
+    assert "states 100" in bad[0]
+    assert check_answer(_plan(actions=[_action(act_by="2026-10-22")]), _with_option(), {}, [_option()]) == []
+    assert "act_by" not in " ".join(check_answer(_plan(actions=[_action(act_by="2026-10-22")]), _with_option(), {}, [_option()]))
+    assert "gives the date to act by as 2026-11-30" in check_answer(_plan(actions=[_action(act_by="2026-11-30")]), _with_option(), {}, [_option()])[0]
+
+
+def test_actions_need_the_cost_of_doing_nothing_and_a_no_or_at_risk_needs_actions_or_an_escalation():
+    assert "also say what doing nothing costs" in check_answer(_plan(do_nothing=None), _with_option(), {}, [_option()])[0]
+    bare = check_answer(_sub(verdict="NO", actions=[]), _seen(), {}, [])
+    assert "list the feasible actions, or say in escalation, in a sentence, why none is feasible" in bare[0]
+    assert check_answer(_sub(verdict="NO", actions=[], escalation="Operations Head to decide"), _seen(), {}, []) == []
+    assert check_answer(_sub(verdict="YES"), _seen(), {}, []) == []  # a covered project needs no action
+    wrong_do_nothing = _plan(do_nothing=__import__("mrc.agent.models", fromlist=["DoNothing"]).DoNothing(summary="Costs 999999.", refs=["calc_3"]))
+    assert "do_nothing must cite the result its exposure comes from; 999999 is not in it" in check_answer(wrong_do_nothing, _with_option(), {}, [_option()])[0]
+
+
+def test_a_name_in_the_assumptions_or_an_action_that_no_result_contains_is_refused():
+    seen = _with_option()
+    seen.add("call_2", '{"rows": [{"supplier": "Apex Cables"}]}')
+    seen.add_text("question", "Which supplier is worst?")
+    bad = check_answer(_sub(assumptions=["Apex Components is the supplier meant."]), seen, {})
+    assert len(bad) == 1 and "Apex Components appear in no result" in bad[0]
+    assert check_answer(_sub(assumptions=["Apex Cables is the supplier meant."]), seen, {}) == []
+    assert "Bharat Alloys" in check_answer(_plan(actions=[_action(summary="Ask Bharat Alloys to pull in. It closes 95.6.")]), seen, {}, [_option()])[0]
+
+
+def test_an_escalation_is_not_a_way_out_while_gathering_is_allowed_and_nothing_was_evaluated():
+    bare = _sub(verdict="NO", actions=[], escalation="Finance")
+    early = check_answer(bare, _seen(), {}, [], can_gather=True)
+    assert len(early) == 1 and "no option was evaluated" in early[0] and "insufficient" in early[0]
+    assert "in a sentence" in check_answer(bare, _seen(), {}, [], can_gather=False)[0]  # too short to say why or who
+    ok = _sub(verdict="NO", actions=[], escalation="No option is feasible; the Operations Head should decide on a partial dispatch.")
+    assert check_answer(ok, _seen(), {}, [], can_gather=False) == []
+    assert check_answer(ok, _seen(), {}, [_option(feasible=False)], can_gather=True) == []  # something was evaluated and found infeasible

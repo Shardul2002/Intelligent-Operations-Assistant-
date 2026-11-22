@@ -6,12 +6,11 @@ family: QF3
 as_of: "2026-10-19"
 
 questions:
-  - "Which projects are at risk in the next 30 days because of materials, and why?"
-  - "Which projects could miss dispatch in the next 30 days, and what is the penalty exposure?"
+  - "Which projects are at risk in the next 30 days because of materials, and what is the penalty exposure?"
+  - "Which projects could miss dispatch in the next 30 days because of material, and how much penalty would that cost us?"
 
 expected:
-  verdict: "N/A"   # a portfolio question, not yes/no; scored on the figures below
-  answer_figure: penalty_exposure_inr
+  verdict: "AT RISK"   # the portfolio's worst case: at least one project in the window is at risk; the figures below are scored too
   calculated: [days_to_impact, slip_days, weeks_late, penalty_exposure_inr]
   confidence: MEDIUM   # old counts on the short lines, and one project in the window has no BOM to assess
   numbers:
