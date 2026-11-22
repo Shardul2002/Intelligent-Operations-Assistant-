@@ -78,6 +78,14 @@ def availability_waterfall(
 
 
 @mcp.tool()
+def shift_date(start: str, days: int, calendar: str = "calendar") -> dict[str, Any]:
+    """The date `days` after an ISO date `start` (negative days: before), in calendar days or working days (Monday to Friday, no
+    holiday calendar). Use for a hypothetical on a date ('what if the PO comes a week early': shift its promised date by -7)
+    instead of counting yourself."""
+    return _guard(lambda: calc.shift_date(start, days, calendar))
+
+
+@mcp.tool()
 def evaluate_option(
     kind: str,
     gap_qty: float,

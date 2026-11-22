@@ -99,6 +99,22 @@ class DoNothing(BaseModel):
         return [r.strip().strip("[]()").strip() for r in refs]
 
 
+class WhatIf(BaseModel):
+    """A hypothetical turn (FR-S2): inputs changed in calculations only, never in the data, and the difference from the earlier answer."""
+
+    hypothesis: str  # what is assumed, worded as an assumption and never as a fact
+    changed_inputs: list[str] = Field(default_factory=list)
+    delta: str  # the difference from the earlier answer; its figures come from the cited results or the user's own message
+    refs: list[str] = Field(default_factory=list)
+    base_verdict: str | None = None  # the earlier answer, filled in by code, not by the model
+    base_headline: str | None = None
+
+    @field_validator("refs")
+    @classmethod
+    def _bare_refs(cls, refs: list[str]) -> list[str]:
+        return [r.strip().strip("[]()").strip() for r in refs]
+
+
 class AnswerCard(BaseModel):
     verdict: Verdict
     confidence: Confidence
@@ -110,6 +126,7 @@ class AnswerCard(BaseModel):
     actions: list[Action] = Field(default_factory=list)  # ranked; none is shown unless it is feasible
     do_nothing: DoNothing | None = None
     escalation: str | None = None  # when no action is feasible: who should decide
+    what_if: WhatIf | None = None
     trace_id: str | None = None
 
 
@@ -144,6 +161,7 @@ class Submission(BaseModel):
     actions: list[Action] = Field(default_factory=list)
     do_nothing: DoNothing | None = None
     escalation: str | None = None
+    what_if: WhatIf | None = None
 
 
 class Gap(BaseModel):

@@ -377,7 +377,7 @@ def test_penalty_input_validation():
 # ---- server (stdio) ---------------------------------------------------------
 
 EXPECTED_TOOLS = {"convert_units", "days_between", "explode_requirements", "availability_waterfall", "days_of_cover",
-                  "contract_penalty", "supplier_reliability", "evaluate_option", "compare_options"}
+                  "contract_penalty", "supplier_reliability", "evaluate_option", "compare_options", "shift_date"}
 
 
 async def _session_calls():
@@ -501,3 +501,14 @@ def test_compare_options_refuses_unlabelled_duplicate_or_malformed_options():
     _raises("invalid_input", calc.compare_options, [{k: v for k, v in good.items() if k != "label"}])
     _raises("invalid_input", calc.compare_options, [good, dict(good)])
     _raises("invalid_input", calc.compare_options, [{"label": "y"}])
+
+
+def test_shift_date_moves_a_date_in_calendar_or_working_days_and_refuses_bad_input():
+    assert calc.shift_date("2026-11-04", -7)["result"]["date"] == "2026-10-28"  # a what-if: the PO comes a week early
+    assert calc.shift_date("2026-11-04", 14)["result"]["date"] == "2026-11-18"
+    assert calc.shift_date("2026-10-30", 1, "working")["result"]["date"] == "2026-11-02"  # Friday to Monday
+    assert calc.shift_date("2026-11-02", -1, "working")["result"]["date"] == "2026-10-30"
+    assert calc.shift_date("2026-11-04", 0)["result"]["date"] == "2026-11-04"
+    _raises("invalid_input", calc.shift_date, "soon", 3)
+    _raises("invalid_input", calc.shift_date, "2026-11-04", 1.5)
+    _raises("invalid_input", calc.shift_date, "2026-11-04", 3, "lunar")

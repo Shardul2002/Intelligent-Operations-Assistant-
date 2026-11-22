@@ -147,6 +147,20 @@ actions or wording that appears in no result is refused (the card's own labels c
 `actions` check against the cards' `feasible_actions` and `infeasible_actions`. Kinds not built because the data has nothing behind
 them: inter-store transfer, reallocation from another project, partial shipment, renegotiated milestone.
 
+**D (D43, D44, built).** Conversation and drafts. *Sessions* (`agent/session.py`): a conversation is JSON under `results/sessions/` holding the
+gathering messages, a snapshot of the run state (evidence, calculations, data results, provenance, signals, plan and sources, id
+counters) and the turns with their cards. `agent.turn(session, text, tracer)` is one user message: the first question, the reply to a
+clarifying question (delivered as the result of the `ask_user` call, so the run resumes where it stopped), a follow-up (starts from the
+evidence already gathered; ids continue, e.g. `call_2`; budgets are per turn) or a what-if. The answer step is told what was asked and
+answered before. `agent.run(question, ...)` is a one-turn session, so the scenario runner and the cards are unchanged. *What-ifs*:
+`supply_calc.shift_date` does the date arithmetic; what the user wrote counts as given (so a hypothetical number or date is allowed
+as a calculator input, a minus sign aside); the answer step fills `what_if` (hypothesis worded as an assumption, the inputs changed,
+the difference, with refs) and code fills in the earlier answer from the session; a guardrail checks the figures trace to the user's
+message or the cited results. *Drafts*: a `drafts` server with one tool, `save_draft(kind, to, subject, body)`, into `data/drafts/`;
+the file name is generated, every draft starts with a "DRAFT - NOT SENT" line, and the baselines do not get the tool. Before a draft is
+saved the agent checks every figure, date and name in it against the results of the run and refuses the rest. `python -m mrc.agent.chat`
+drives all of this from a terminal.
+
 ## Method
 
 1. A **difficulty ladder** of scenario cards (one entity and two sources; one conflict; documents and an amendment; a

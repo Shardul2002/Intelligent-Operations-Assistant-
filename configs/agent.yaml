@@ -2,8 +2,8 @@
 # Company policy lives in src/mrc/agent/rulebook.md; this file holds only the numbers code needs.
 
 prompt_versions:        # recorded in every trace
-  agent: a-v6           # plans its sources, gathers with only their tools; ends with done_gathering, ask_user or abstain (D22, D27)
-  answer: an-v9         # the separate step that writes verdict, confidence and key numbers, or says what is missing (D27)
+  agent: a-v8           # plans its sources, gathers with only their tools; ends with done_gathering, ask_user or abstain (D22, D27)
+  answer: an-v11         # the separate step that writes verdict, confidence and key numbers, or says what is missing (D27)
   composer: c-v1
   rulebook: r-v8        # src/mrc/agent/rulebook.md; its first line must carry the same version
 

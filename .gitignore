@@ -25,3 +25,6 @@ frontend/dist/
 
 # graphify knowledge-graph output (regenerate with /graphify)
 graphify-out/
+
+# Saved conversations (regenerable)
+results/sessions/

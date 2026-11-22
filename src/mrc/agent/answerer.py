@@ -63,7 +63,9 @@ def run(tracer: Tracer, state: Any, question: str, cfg: AgentConfig, more_allowe
     client = llm_client.client()
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": prompts.answer(state.as_of, load_rulebook())},
-        {"role": "user", "content": f"Question: {question}\n\n{_briefing(state, more_allowed)}\n\n{evidence_text(state)}"}]
+        {"role": "user", "content": f"Question: {question}\n\n"
+                                    + (f"Earlier in this conversation:\n{state.history}\n\n" if getattr(state, "history", "") else "")
+                                    + f"{_briefing(state, more_allowed)}\n\n{evidence_text(state)}"}]
     attempts = cfg.budget.max_repairs + 1
     for attempt in range(1, attempts + 1):
         text = traced_llm.chat(tracer, client, model=llm_client.model(), max_tokens=llm_client.max_tokens(),

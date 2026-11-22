@@ -206,6 +206,9 @@ per-question-type recipes.** A second step, in a fresh context, writes the verdi
 - **The plan** (D27): `record_plan(sources, steps)` names the sources; only those sources' tools plus `supply_calc` are exposed, and a
   call outside them is refused. The answer step may reply `insufficient` with what is missing; the gathering agent repairs the plan
   (`max_gap_rounds`) and calls only the additional tools. The scorer's `plan` check reads the planned sources.
+- **Conversation and drafts** (D43, D44): `agent.turn(session, text, tracer)` carries evidence, plan and signals across turns (sessions are JSON in
+  `results/sessions/`); a what-if changes calculator inputs only; `drafts` is the one writer, sandboxed, labelled, and checked against the run's results.
+  Try it: `python -m mrc.agent.chat --say "..." --say "..."`.
 - **Actions** (D41): the answer step lists actions only if each cites an `evaluate_option` result that says feasible; the rulebook's 'Actions'
   section is policy, `evaluate_option` / `compare_options` do the arithmetic, and the guardrails refuse an infeasible or uncited action.
 - **Retrieved text is data** (D38): results of `doc_store`, `emails` and `chat_notes` are wrapped in `<retrieved_text>` tags (`agent/untrusted.py`)

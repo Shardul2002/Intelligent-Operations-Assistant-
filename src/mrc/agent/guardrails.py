@@ -42,6 +42,14 @@ class Provenance:
         self.dates[ref] = set(_dates_in(content))
         self.texts[ref] = raw
 
+    def to_dict(self) -> dict[str, Any]:
+        return {"numbers": {k: sorted(v) for k, v in self.numbers.items()}, "dates": {k: sorted(v) for k, v in self.dates.items()},
+                "texts": dict(self.texts)}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Provenance":
+        return cls(numbers={k: set(v) for k, v in d["numbers"].items()}, dates={k: set(v) for k, v in d["dates"].items()}, texts=dict(d["texts"]))
+
     def add_text(self, ref: str, text: str) -> None:
         """Text the agent was given outright (the question): usable for the name check, but not a result anything can cite."""
         self.texts[ref] = text
@@ -70,7 +78,7 @@ def check_calc_args(args: dict[str, Any], seen: Provenance, context: str) -> lis
         if d not in dates:
             problems.append(f"date {d}{_named(args, d, _dates_in)} appears in no tool result")
     for n in dict.fromkeys(_numbers_in(args)):
-        if not _near(n, nums):
+        if not _near(abs(n), nums):  # a minus sign ("7 days early" is -7) is the caller's, the magnitude must be traceable
             problems.append(f"number {n:g}{_named(args, n, _numbers_in)} appears in no tool result")
     return problems
 
@@ -90,6 +98,18 @@ class SignalBook:
         self.current: dict[str, Signal] = {}
         self._shown: set[str] = set()
 
+    def to_dict(self) -> dict[str, Any]:
+        return {"ids": [[kind, key, sid] for (kind, key), sid in self._ids.items()],
+                "current": {sid: s.model_dump() for sid, s in self.current.items()}, "shown": sorted(self._shown)}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "SignalBook":
+        book = cls()
+        book._ids = {(kind, key): sid for kind, key, sid in d["ids"]}
+        book.current = {sid: Signal(**s) for sid, s in d["current"].items()}
+        book._shown = set(d["shown"])
+        return book
+
     def update(self, signals: list[Signal]) -> list[tuple[str, Signal]]:
         """Take the latest detection; return the (id, signal) pairs not shown to the agent before."""
         self.current = {}
@@ -101,6 +121,28 @@ class SignalBook:
                 self._shown.add(sid)
                 fresh.append((sid, s))
         return fresh
+
+
+def _check_what_if(sub: Submission, seen: Provenance) -> list[str]:
+    """A what-if changes inputs in calculations only. Its inputs are what the user wrote; its delta is traced to results or to the user."""
+    w = sub.what_if
+    if w is None:
+        return []
+    problems = []
+    said = " ".join(v for k, v in seen.texts.items() if k == "question" or k.startswith("user_"))
+    nums, dates = set(_numbers_in(said)), set(_dates_in(said))
+    unknown = [r for r in w.refs if r not in seen.numbers]
+    if not w.refs or unknown:
+        problems.append("what_if must cite the calculation results that give the difference" + (f"; {', '.join(unknown)} do not exist" if unknown else ""))
+    for r in w.refs:
+        nums |= seen.numbers.get(r, set())
+        dates |= seen.dates.get(r, set())
+    if not w.changed_inputs:
+        problems.append("what_if must list the inputs it changed (they are assumptions from the user's message, not data)")
+    bad = unsupported(" ".join([w.hypothesis, w.delta, *w.changed_inputs]), nums, dates)
+    if bad:
+        problems.append(f"what_if states {', '.join(bad)}, which are neither in the user's message nor in the results it cites")
+    return problems
 
 
 CAPS_AT_MEDIUM = ("source_disagreement", "supplier_date_differs", "stale_record", "old_count")  # rulebook: HIGH needs fresh, agreeing sources
@@ -154,7 +196,7 @@ def _check_actions(sub: Submission, seen: Provenance, calcs: list[CalcResult], c
 def check_answer(sub: Submission, seen: Provenance, signals: dict[str, Signal], calcs: list[CalcResult] | None = None,
                  can_gather: bool = False) -> list[str]:
     """Why a submission is not acceptable yet; an empty list means it is."""
-    problems = _check_actions(sub, seen, calcs or [], can_gather)
+    problems = _check_actions(sub, seen, calcs or [], can_gather) + _check_what_if(sub, seen)
     prose = [*sub.assumptions, *sub.not_verified, *(a.summary for a in sub.actions), *(a.effect or "" for a in sub.actions),
              sub.do_nothing.summary if sub.do_nothing else ""]
     ghosts = ungrounded_names(" . ".join(prose), seen.corpus())

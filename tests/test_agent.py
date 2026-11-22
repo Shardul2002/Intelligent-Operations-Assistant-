@@ -432,3 +432,161 @@ def test_a_no_verdict_without_actions_is_sent_back_then_accepted_with_a_cited_fe
     assert "no option was evaluated" in scripted.answer_prompts[1][-1]["content"] or "list the feasible actions" in scripted.answer_prompts[1][-1]["content"]
     assert result.outcome == "answered" and result.violations == []
     assert [a.kind for a in result.card.actions] == ["substitute"] and result.card.do_nothing.refs == ["calc_1"]
+
+
+# ---- group D: conversations (sessions, follow-ups, clarify and resume) ----
+
+@pytest.fixture
+def conversation(monkeypatch, tmp_path):
+    """Drive several turns of one session with a scripted model: conversation.say(text, gather_script, answers)."""
+    from mrc.agent.session import Session
+
+    monkeypatch.setenv("MRC_SESSIONS_DIR", str(tmp_path / "sessions"))
+    live = {"turns": iter(()), "replies": iter(()), "n": 0, "wording": None}
+    seen = {"tool_results": [], "answer_prompts": [], "gather_messages": []}
+
+    def fake_chat(tracer, client, *, model, messages, max_tokens, tools=None, extra_body=None, **_):
+        system = messages[0]["content"]
+        if system.startswith("[stage: composer]"):
+            return _Response(json.dumps(live["wording"] or {"headline": "Verdict: YES.", "why": []}))
+        if system.startswith("[stage: answer]"):
+            seen["answer_prompts"].append([dict(m) for m in messages])
+            return _Response(next(live["replies"]))
+        seen["gather_messages"].append([dict(m) for m in messages])
+        if messages[-1]["role"] == "tool":
+            seen["tool_results"].append(messages[-1]["content"])
+        step = next(live["turns"])
+        calls = []
+        for _, name, args in step if isinstance(step, list) else [step]:
+            live["n"] += 1
+            calls.append(_Call(live["n"], name, args))
+        return _Response(calls=calls)
+
+    monkeypatch.setattr("mrc.tracing.llm.chat", fake_chat)
+    monkeypatch.setattr("mrc.baselines.llm_client.client", lambda: None)
+    session = Session.new(AS_OF)
+
+    class Conversation:
+        def say(self, text, script, answers=(), wording=None):
+            live.update(turns=iter(script), replies=iter(answers), wording=wording)
+            with Tracer(tmp_path, question=text, system="b4", as_of=AS_OF) as tracer:
+                return agent.turn_sync(session, text, tracer)
+
+    conv = Conversation()
+    conv.session, conv.seen = session, seen
+    return conv
+
+
+def test_a_follow_up_starts_from_the_evidence_already_gathered_and_numbers_continue(conversation):
+    first = conversation.say("Is MAT-0200 stock OK?", [_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
+                             answers=[_answer(disclosed=STALE_AND_OLD)])
+    assert first.outcome == "answered" and len(conversation.session.turns) == 1
+    second = conversation.say("And MAT-0202?", [_call("erp_sql__get_stock", material_ids=["MAT-0202"]), _call("done_gathering")],
+                              answers=[_answer(disclosed=STALE_AND_OLD)])
+    assert second.outcome == "answered" and len(conversation.session.turns) == 2
+    assert conversation.seen["tool_results"][-1].startswith("[call_2]")  # numbering continues; the plan is not asked for again
+    prompt = conversation.seen["answer_prompts"][-1][1]["content"]
+    assert "[call_1] erp_sql.get_stock" in prompt and "[call_2] erp_sql.get_stock" in prompt
+    assert "Earlier in this conversation" in prompt and "Is MAT-0200 stock OK?" in prompt
+    follow_up = [m for m in conversation.seen["gather_messages"][-2] if m["role"] == "user"][-1]["content"]
+    assert follow_up.startswith("Follow-up from the user") and "And MAT-0202?" in follow_up
+
+
+def test_ask_user_ends_the_turn_and_the_next_message_is_its_answer_so_the_run_resumes(conversation):
+    asked = conversation.say("Is Delta ready?", [_plan(["x"]), _call("ask_user", question="Which Delta?", options=["Delta A", "Delta B"])])
+    assert asked.outcome == "clarify" and conversation.session.pending == "Which Delta? Options: Delta A, Delta B"
+    done = conversation.say("Delta A", [_call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
+                            answers=[_answer(disclosed=STALE_AND_OLD)])
+    assert done.outcome == "answered" and conversation.session.pending is None
+    resumed = conversation.seen["gather_messages"][-2]
+    answer = [m for m in resumed if m["role"] == "tool" and m["content"].startswith("The user answered")]
+    assert answer and answer[0]["content"] == "The user answered: Delta A"  # delivered as the result of ask_user, not as a stray message
+    assert not any(m["role"] == "user" and "Answer to your question" in str(m["content"]) for m in resumed)
+
+
+def test_a_session_survives_being_saved_and_loaded_and_its_state_round_trips(conversation):
+    from mrc.agent.session import Session
+
+    conversation.say("Is MAT-0200 stock OK?", [_plan(["x"]), _call("erp_sql__get_stock", material_ids=["MAT-0200"]), _call("done_gathering")],
+                     answers=[_answer(disclosed=STALE_AND_OLD)])
+    conversation.session.save()
+    loaded = Session.load(conversation.session.session_id)
+    assert loaded.turns == conversation.session.turns and loaded.messages == conversation.session.messages
+    assert agent._Run.restore(loaded.state, AS_OF).snapshot() == loaded.state  # nothing is lost or invented by a round trip
+    assert loaded.state["calls"] == 1 and "sig_1" in loaded.state["book"]["current"]
+
+
+DUPLICATE = [{"signal_id": "sig_1", "handling": "counted once"}]  # the two open lines for MAT-0200 on one order
+
+
+def test_a_what_if_turn_shifts_the_date_with_the_calculator_and_the_card_shows_the_earlier_answer(conversation):
+    from mrc.mcp_servers.erp_sql import queries as eq
+
+    promised = eq.get_open_pos_bulk(["MAT-0200"])["rows"][0]["promised_date"]
+    shifted = __import__("datetime").date.fromisoformat(promised) - __import__("datetime").timedelta(days=7)
+    conversation.say("Will MAT-0200 inbound arrive on time?", [_plan(["x"]), _call("erp_sql__get_open_pos", material_ids=["MAT-0200"]), _call("done_gathering")],
+                     answers=[_answer(disclosed=DUPLICATE)], wording={"headline": "Verdict: YES. Inbound is on time.", "why": []})
+    what_if = {"hypothesis": "Assume the PO arrives 7 days early.", "changed_inputs": ["promised date minus 7 days"],
+               "delta": f"It would arrive {shifted.isoformat()}.", "refs": ["calc_1"]}
+    result = conversation.say("What if the PO comes 7 days early?", [_call("supply_calc__shift_date", start=promised, days=-7), _call("done_gathering")],
+                              answers=[_answer(what_if=what_if, disclosed=DUPLICATE)])
+    assert result.outcome == "answered" and result.violations == []
+    card = result.card.what_if
+    assert card.hypothesis.startswith("Assume") and card.base_verdict == "YES" and card.base_headline == "Verdict: YES. Inbound is on time."
+    assert shifted.isoformat() in conversation.seen["tool_results"][-1]  # the calculator did the date arithmetic, not the model
+
+
+# ---- group D: drafts ----
+
+BOTH = [{"source": "erp_sql", "why": "the stock figures"}, {"source": "drafts", "why": "the user asked for a draft"}]
+
+
+def test_a_draft_with_a_figure_no_result_contains_is_refused_and_one_that_traces_is_saved(scripted):
+    from mrc.mcp_servers.drafts import queries as drafts
+    from mrc.mcp_servers.erp_sql import queries as eq
+
+    qty = eq.get_stock_bulk(["MAT-0200"])["rows"][0]["qty_on_hand"]
+    folder = drafts.drafts_dir()
+    before = set(folder.glob("DRAFT-*.txt")) if folder.exists() else set()
+    try:
+        result = scripted([_plan(["x"], sources=BOTH), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
+                           _call("drafts__save_draft", kind="supplier_email", to="the supplier", subject="Stock", body="Please ship 98765 pcs."),
+                           _call("drafts__save_draft", kind="supplier_email", to="the supplier", subject="Stock", body=f"Please confirm {qty} pcs."),
+                           _call("done_gathering")], answers=[_answer(disclosed=STALE_AND_OLD, assumptions=["A draft was saved and not sent."])])
+        refused, saved = scripted.tool_results[2], scripted.tool_results[3]
+        assert refused.startswith("Draft not saved") and "98765 appears in no result" in refused
+        assert '"saved": true' in saved and '"draft_id"' in saved
+        new = set(folder.glob("DRAFT-*.txt")) - before
+        assert len(new) == 1 and new.pop().read_text(encoding="utf-8").startswith(drafts.LABEL) and result.outcome == "answered"
+    finally:
+        for p in (set(folder.glob("DRAFT-*.txt")) - before) if folder.exists() else ():
+            p.unlink()
+
+
+def test_a_name_in_a_draft_that_no_result_contains_is_refused(scripted):
+    result = scripted([_plan(["x"], sources=BOTH), _call("erp_sql__get_stock", material_ids=["MAT-0200"]),
+                       _call("drafts__save_draft", kind="supplier_email", to="Apex Components", subject="Stock", body="Please confirm."),
+                       _call("abstain", reason="x")])
+    assert "the name Apex Components appears in no result" in scripted.tool_results[2] and result.outcome == "abstained"
+
+
+def test_the_drafts_tool_is_not_offered_until_the_plan_names_it(scripted):
+    scripted([_plan(["x"]), _call("abstain", reason="x")])
+    assert not any(n.startswith("drafts__") for n in scripted.tools_shown[1])
+
+
+def test_the_terminal_chat_renders_a_card_with_actions_a_what_if_and_a_question():
+    from mrc.agent.chat import render
+    from mrc.agent.models import Action, AgentResult, AnswerCard, DoNothing, KeyNumber, WhatIf
+
+    card = AnswerCard(verdict="NO", confidence="MEDIUM", headline="Gamma cannot dispatch on 3 Nov.",
+                      key_numbers=[KeyNumber(label="Gap", value=95.6, text="95.6 pcs", headline=True, refs=["calc_1"])], why=["Two lines are short."],
+                      conflicts_and_caveats=["An old count."], actions=[Action(kind="substitute", target="MAT-0204", via="MAT-0214", summary="Use the substitute.",
+                                                                              approval="Operations Head", conditions=["with a washer"], refs=["calc_2"])],
+                      do_nothing=DoNothing(summary="Exposure is INR 300,000.", refs=["calc_3"]),
+                      what_if=WhatIf(hypothesis="Assume the PO is 7 days early.", delta="It closes the gap.", refs=["calc_4"], base_verdict="NO", base_headline="Earlier."))
+    text = render(AgentResult(outcome="answered", card=card))
+    for piece in ("[NO | confidence MEDIUM]", "Gap: 95.6 pcs  <- the answer", "1. substitute MAT-0204 via MAT-0214", "approval: Operations Head", "with a washer",
+                  "IF NOTHING IS DONE: Exposure is INR 300,000.", "WHAT IF: Assume the PO is 7 days early.", "earlier answer: NO: Earlier.", "CAVEATS:"):
+        assert piece in text, piece
+    assert render(AgentResult(outcome="clarify", question_for_user="Which Delta?")) == "QUESTION: Which Delta?"

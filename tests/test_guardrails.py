@@ -197,3 +197,44 @@ def test_an_escalation_is_not_a_way_out_while_gathering_is_allowed_and_nothing_w
     ok = _sub(verdict="NO", actions=[], escalation="No option is feasible; the Operations Head should decide on a partial dispatch.")
     assert check_answer(ok, _seen(), {}, [], can_gather=False) == []
     assert check_answer(ok, _seen(), {}, [_option(feasible=False)], can_gather=True) == []  # something was evaluated and found infeasible
+
+
+# ---- what-ifs ----
+
+def _what_if(**kw):
+    from mrc.agent.models import WhatIf
+
+    base = dict(hypothesis="Assume the PO arrives 7 days early.", changed_inputs=["promised date minus 7 days"],
+                delta="The gap closes by 2026-10-28.", refs=["calc_2"])
+    return WhatIf(**{**base, **kw})
+
+
+def _hypothetical_seen():
+    seen = _with_option()
+    seen.add("calc_4", '{"result": {"date": "2026-10-28"}}')
+    seen.add_text("user_1", "What if the PO comes 7 days early?")
+    return seen
+
+
+def test_a_what_if_with_its_inputs_listed_and_its_figures_traced_is_accepted():
+    ok = _what_if(refs=["calc_4"])
+    assert check_answer(_sub(what_if=ok), _hypothetical_seen(), {}) == []
+
+
+def test_a_what_if_must_list_the_inputs_it_changed_and_cite_its_results():
+    seen = _hypothetical_seen()
+    assert "must list the inputs it changed" in check_answer(_sub(what_if=_what_if(refs=["calc_4"], changed_inputs=[])), seen, {})[0]
+    assert "must cite the calculation results" in check_answer(_sub(what_if=_what_if(refs=[])), seen, {})[0]
+    assert "calc_9 do not exist" in check_answer(_sub(what_if=_what_if(refs=["calc_9"])), seen, {})[0]
+
+
+def test_a_figure_in_a_what_if_must_come_from_the_user_or_the_results_it_cites():
+    seen = _hypothetical_seen()
+    bad = check_answer(_sub(what_if=_what_if(refs=["calc_4"], delta="The gap closes by 2026-10-30, 500 pcs earlier.")), seen, {})
+    assert len(bad) == 1 and "neither in the user's message nor in the results it cites" in bad[0]
+    assert check_answer(_sub(what_if=_what_if(refs=["calc_4"], hypothesis="Assume it arrives 7 days early.")), seen, {}) == []  # the 7 is the user's
+
+
+def test_a_negative_calculation_input_is_checked_by_its_magnitude():
+    assert check_calc_args({"days": -7}, _seen(), "What if the PO comes 7 days early?") == []
+    assert check_calc_args({"days": -9}, _seen(), "What if the PO comes 7 days early?") == ["number -9 appears in no tool result"]

@@ -11,7 +11,7 @@ from mcp.client.stdio import stdio_client
 
 from mrc.mcp_servers.registry import SERVERS as REGISTRY
 
-SERVERS = ("erp_sql", "excel_files", "doc_store", "emails", "chat_notes", "supply_calc")
+SERVERS = ("erp_sql", "excel_files", "doc_store", "emails", "chat_notes", "drafts", "supply_calc")
 MAX_WORDS = 200
 ROOT = Path(__file__).resolve().parents[1] / "src/mrc/mcp_servers"
 RECORD_IDS = re.compile(r"(PRJ|MAT|SUP|CTR|STORE|PO|BOM)-[A-Za-z0-9]")  # a specific project, material, store, ...

@@ -22,11 +22,13 @@ from mrc.agent.config import load_config, load_rulebook, world_as_of
 from mrc.agent.mappers import EvidenceFactory, map_result
 from mrc.agent.mcp_pool import BudgetExceeded, McpPool
 from mrc.agent.models import (AgentResult, AnswerCard, CalcResult, Computation, EvidenceItem, Gap, Insufficient, Submission)
+from mrc.agent.session import Session
 from mrc.baselines import llm_client
 from mrc.tracing import llm as traced_llm
 from mrc.tracing.tracer import Tracer
 
 CALC_SERVER = "supply_calc"
+DRAFT_SERVER = "drafts"
 WORDING_ATTEMPTS = 2  # composer tries before the deterministic template is used
 
 _STEPS = {"type": "array", "items": {"type": "string"}, "description": "Short plain-English steps."}
@@ -90,6 +92,34 @@ class _Run:
         self.seen.add_text("question", self.context)
         self.book = guardrails.SignalBook()
         self.violations: list[str] = []
+        self.history = ""  # what was asked and answered in earlier turns, for the answer step
+        self.prior: dict[str, Any] | None = None  # the card of the last answered turn, for a what-if to compare with
+
+    def snapshot(self) -> dict[str, Any]:
+        """Everything a later turn needs, as plain JSON-able data."""
+        return {"plan": self.plan, "sources": self.sources, "calls": self.calls, "calc_n": self.calc_n, "factory_n": self.factory._n,
+                "evidence": [e.model_dump() for e in self.evidence], "calcs": [c.model_dump() for c in self.calcs],
+                "data": [list(d) for d in self.data], "seen": self.seen.to_dict(), "book": self.book.to_dict(), "context": self.context}
+
+    @classmethod
+    def restore(cls, snap: dict[str, Any], as_of: str) -> "_Run":
+        run = cls("", as_of)
+        run.plan, run.sources, run.calls, run.calc_n = snap["plan"], snap["sources"], snap["calls"], snap["calc_n"]
+        run.factory._n = snap["factory_n"]
+        run.evidence = [EvidenceItem(**e) for e in snap["evidence"]]
+        run.calcs = [CalcResult(**c) for c in snap["calcs"]]
+        run.data = [tuple(d) for d in snap["data"]]  # type: ignore[misc]
+        run.seen, run.book, run.context = guardrails.Provenance.from_dict(snap["seen"]), guardrails.SignalBook.from_dict(snap["book"]), snap["context"]
+        return run
+
+    def begin_turn(self, text: str) -> None:
+        """A new user message: the per-turn budgets start again, the unresolved problems of the last turn do not carry over, and what
+        the user wrote counts as given (a number or date in it needs no tool result, which is how a what-if input is allowed)."""
+        self.replans = self.gap_rounds = self.repairs = 0
+        self.in_gap_round = self.repair_turn = self.budget_out = self.ready = False
+        self.gaps, self.violations = [], []
+        self.context += " " + text
+        self.seen.add_text(f"user_{sum(k.startswith('user_') for k in self.seen.texts) + 1}", text)
 
 
 def _note(items: list[tuple[str, Any]]) -> str:
@@ -106,6 +136,16 @@ def _parse_calc(run: _Run, tool: str, args: dict[str, Any], payload: str, ref: s
                                     assumptions=list(data.get("assumptions") or []), warnings=list(data.get("warnings") or [])))
 
 
+def _draft_problems(run: _Run, args: dict[str, Any]) -> list[str]:
+    """What in a draft traces to nothing: a figure, a date or a name the results (or the user's own words) do not contain."""
+    text = " . ".join(str(args.get(k, "")) for k in ("to", "subject", "body"))
+    nums = run.seen.known_numbers() | set(verifier._numbers_in(run.context))
+    dates = run.seen.known_dates() | set(verifier._dates_in(run.context))
+    problems = [f"{b} appears in no result" for b in verifier.unsupported(text, nums, dates)]
+    problems += [f"the name {g} appears in no result" for g in verifier.ungrounded_names(text, run.seen.corpus())]
+    return problems
+
+
 async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str, tool: str, args: dict[str, Any]) -> str:
     """Call one MCP tool for the agent; returns the text the agent sees (the result, tagged, plus any new signals)."""
     if server == CALC_SERVER:
@@ -120,6 +160,13 @@ async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str,
                         "difference) is in no result: get it from a supply_calc tool first, or pass the quantities and dates it is "
                         "made from, as the results show them, to a tool that takes them.")
             run.violations.append(f"{tool}: {reason}")  # repairs used up: let it through, but it is on the card
+    if server == DRAFT_SERVER:
+        problems = _draft_problems(run, args)
+        if problems:
+            run.repairs += 1
+            tracer.repair(f"{server}.{tool} refused: {'; '.join(problems)}", detail={"args": args})
+            return ("Draft not saved: " + "; ".join(problems) + ". Every figure, date and name in a draft must come from the results you "
+                    "were shown (or from what the user wrote). Rewrite it using only those.")
     try:
         payload, span = await pool.call(tracer, server, tool, args)
     except BudgetExceeded:
@@ -179,7 +226,7 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
         wording = composer.template_wording(sub.verdict, comp)
     return AnswerCard(verdict=sub.verdict, confidence=confidence, headline=wording.headline, key_numbers=sub.key_numbers,
                       why=wording.why, conflicts_and_caveats=caveats, not_verified=sub.not_verified, actions=sub.actions,
-                      do_nothing=sub.do_nothing, escalation=sub.escalation, trace_id=tracer.trace_id)
+                      do_nothing=sub.do_nothing, escalation=sub.escalation, what_if=sub.what_if, trace_id=tracer.trace_id)
 
 
 def _caveats(run: _Run, sub: Submission) -> list[str]:
@@ -213,45 +260,100 @@ def _gap_message(gaps: list[Gap]) -> str:
             "can supply a gap, call done_gathering anyway.")
 
 
-async def run(question: str, tracer: Tracer, as_of: str | None = None) -> AgentResult:
+def _resume_messages(messages: list[dict[str, Any]], answer: str | None) -> bool:
+    """Make the conversation continuable after a turn that stopped early. ask_user (and abstain) end a turn with the model's last tool
+    calls unanswered or answered with nothing; give each one a result, and put the user's reply in as ask_user's result. Returns
+    whether the reply was delivered that way."""
+    last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].get("role") == "assistant"), None)
+    if last is None:
+        return False
+    results = {m["tool_call_id"]: m for m in messages[last + 1:] if m.get("role") == "tool"}
+    delivered = False
+    for call in messages[last].get("tool_calls") or []:
+        is_ask = call["function"]["name"] == "ask_user"
+        said = f"The user answered: {answer}" if is_ask and answer else None
+        if call["id"] in results:
+            if said and not results[call["id"]]["content"]:
+                results[call["id"]]["content"], delivered = said, True
+        else:
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": said or "Not run."})
+            delivered = delivered or said is not None
+    return delivered
+
+
+async def _converse(state: _Run, pool: McpPool, tracer: Tracer, cfg, messages: list[dict[str, Any]], question: str) -> AgentResult:
+    """One turn: gather, answer, and send the agent back for what is missing, until there is an answer, a question or a stop."""
+    round_, answered_at = 0, -1  # the tool calls made when the answer step last ran
+    while True:
+        with tracer.stage("agent", round_ + 1, input={"question": question, "as_of": state.as_of}) as stage:
+            ended = await _gather(state, pool, tracer, cfg, stage, messages)
+            if ended is not None:
+                return ended
+        # A round that gathered nothing new cannot fill a gap: the answer step must answer with what it has.
+        more = round_ < cfg.budget.max_gap_rounds and state.calls + state.calc_n > answered_at
+        answered_at = state.calls + state.calc_n
+        with tracer.stage("answer", round_ + 1, input={"calculations": [c.id for c in state.calcs],
+                                                       "data_calls": [d[0] for d in state.data],
+                                                       "signals": sorted(state.book.current)}) as stage:
+            sub = await asyncio.to_thread(answerer.run, tracer, state, question, cfg, more)
+            if isinstance(sub, Insufficient):
+                round_ += 1
+                state.gap_rounds, state.in_gap_round, state.ready = round_, True, False
+                state.gaps.append(sub.missing)
+                gaps = [g.model_dump() for g in sub.missing]
+                stage.done(f"Evidence is not enough: {len(gaps)} gap(s); sent back to gathering (round {round_})",
+                           decision="repair", reason="; ".join(g.what for g in sub.missing),
+                           detail={"outcome": "insufficient", "gaps": gaps, "gap_rounds": round_})
+                state.repair_turn = True
+                messages.append({"role": "user", "content": _gap_message(sub.missing)})
+                continue
+            if sub is None:
+                card = _template_card(None, "CANNOT DETERMINE", "The answer could not be written.", tracer.trace_id, state.violations)
+                return _end(stage, state, "failed", "The answer step produced no valid answer", "failed", reason="no valid reply", card=card)
+            card = await _compose(state, tracer, question, sub, _caveats(state, sub))
+            if card.what_if is not None and state.prior:  # the earlier answer, from the session and not from the model
+                card.what_if.base_verdict, card.what_if.base_headline = state.prior.get("verdict"), state.prior.get("headline")
+            return _end(stage, state, "answered", f"Answered {sub.verdict}, confidence {card.confidence}", "continue", card=card,
+                        submission=sub.model_dump())
+
+
+
+
+async def turn(session: Session, text: str, tracer: Tracer) -> AgentResult:
+    """One user message in a conversation (project.md D43): the first question, the answer to a clarifying question, a follow-up or a
+    what-if. Evidence, calculations, provenance, signals and the plan carry over; the budgets are per turn. The session is updated
+    in place (and saved if it has a path to save to by `session.save()`, which the caller decides)."""
     cfg = load_config()
-    as_of = as_of or world_as_of()
-    state = _Run(question, as_of)
+    first = not session.messages
+    state = _Run.restore(session.state, session.as_of) if session.state else _Run(text, session.as_of)
+    if not first:
+        state.begin_turn(text)
+    state.history, state.prior = session.history(), session.last_card()
     async with McpPool(cfg.budget.max_tool_calls) as pool:
         state.available = [s for s in pool.sources() if s != CALC_SERVER]
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": prompts.agent(state.as_of, load_rulebook(), pool.guides())},
-            {"role": "user", "content": question}]
-        round_, answered_at = 0, -1  # the tool calls made when the answer step last ran
-        while True:
-            with tracer.stage("agent", round_ + 1, input={"question": question, "as_of": as_of}) as stage:
-                ended = await _gather(state, pool, tracer, cfg, stage, messages)
-                if ended is not None:
-                    return ended
-            # A round that gathered nothing new cannot fill a gap: the answer step must answer with what it has.
-            more = round_ < cfg.budget.max_gap_rounds and state.calls + state.calc_n > answered_at
-            answered_at = state.calls + state.calc_n
-            with tracer.stage("answer", round_ + 1, input={"calculations": [c.id for c in state.calcs],
-                                                           "data_calls": [d[0] for d in state.data],
-                                                           "signals": sorted(state.book.current)}) as stage:
-                sub = await asyncio.to_thread(answerer.run, tracer, state, question, cfg, more)
-                if isinstance(sub, Insufficient):
-                    round_ += 1
-                    state.gap_rounds, state.in_gap_round, state.ready = round_, True, False
-                    state.gaps.append(sub.missing)
-                    gaps = [g.model_dump() for g in sub.missing]
-                    stage.done(f"Evidence is not enough: {len(gaps)} gap(s); sent back to gathering (round {round_})",
-                               decision="repair", reason="; ".join(g.what for g in sub.missing),
-                               detail={"outcome": "insufficient", "gaps": gaps, "gap_rounds": round_})
-                    state.repair_turn = True
-                    messages.append({"role": "user", "content": _gap_message(sub.missing)})
-                    continue
-                if sub is None:
-                    card = _template_card(None, "CANNOT DETERMINE", "The answer could not be written.", tracer.trace_id, state.violations)
-                    return _end(stage, state, "failed", "The answer step produced no valid answer", "failed", reason="no valid reply", card=card)
-                card = await _compose(state, tracer, question, sub, _caveats(state, sub))
-                return _end(stage, state, "answered", f"Answered {sub.verdict}, confidence {card.confidence}", "continue", card=card,
-                            submission=sub.model_dump())
+        if first:
+            messages = [{"role": "system", "content": prompts.agent(state.as_of, load_rulebook(), pool.guides())},
+                        {"role": "user", "content": text}]
+        else:
+            messages = session.messages
+            if session.pending:
+                if not _resume_messages(messages, text):  # no ask_user call to answer: the reply still has to be said
+                    messages.append({"role": "user", "content": f"Answer to your question: {text}"})
+            else:
+                _resume_messages(messages, None)
+                messages.append({"role": "user", "content": "Follow-up from the user (the earlier results still stand: gather only what is "
+                                                            f"new, and call update_plan if you need another source): {text}"})
+        result = await _converse(state, pool, tracer, cfg, messages, text)
+    session.messages, session.state = messages, state.snapshot()
+    session.pending = result.question_for_user if result.outcome == "clarify" else None
+    session.turns.append({"user": text, "outcome": result.outcome, "card": result.card.model_dump() if result.card else None,
+                          "question_for_user": result.question_for_user, "trace_id": result.card.trace_id if result.card else None})
+    return result
+
+
+async def run(question: str, tracer: Tracer, as_of: str | None = None) -> AgentResult:
+    """A single question with no conversation around it (what the baselines runner and the scenario cards use)."""
+    return await turn(Session.new(as_of or world_as_of()), question, tracer)
 
 
 def _exposed(state: _Run, pool: McpPool) -> list[dict[str, Any]]:
@@ -383,3 +485,7 @@ async def _dispatch(state: _Run, pool: McpPool, tracer: Tracer, cfg, stage, name
 
 def run_sync(question: str, tracer: Tracer, as_of: str | None = None) -> AgentResult:
     return asyncio.run(run(question, tracer, as_of))
+
+
+def turn_sync(session: Session, text: str, tracer: Tracer) -> AgentResult:
+    return asyncio.run(turn(session, text, tracer))

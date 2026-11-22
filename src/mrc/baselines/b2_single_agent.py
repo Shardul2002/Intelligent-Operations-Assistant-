@@ -31,7 +31,7 @@ from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
 from mrc.baselines import llm_client
-from mrc.mcp_servers.registry import SERVERS
+from mrc.mcp_servers.registry import BASELINE_SERVERS as SERVERS
 from mrc.tracing import llm as traced_llm
 from mrc.tracing.tracer import Tracer
 

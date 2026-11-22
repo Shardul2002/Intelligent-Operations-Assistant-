@@ -88,6 +88,27 @@ def _date(value: Any, name: str) -> date:
 
 # ---- FR-C5 ------------------------------------------------------------------
 
+def shift_date(start: str, days: int, calendar: str = "calendar") -> dict[str, Any]:
+    """The date `days` after `start` (negative: before). 'calendar' counts every day; 'working' counts Monday to Friday only, with no
+    holiday calendar. For a what-if such as 'a week early': shift the promised date by -7."""
+    if calendar not in ("calendar", "working"):
+        raise CalcError("invalid_input", f"calendar must be 'calendar' or 'working', got {calendar!r}")
+    n = _number(days, "days")
+    if n != int(n):
+        raise CalcError("invalid_input", f"days must be a whole number, got {n:g}")
+    d, step, left = _date(start, "start"), (1 if n >= 0 else -1), int(abs(n))
+    if calendar == "calendar":
+        d = d + timedelta(days=int(n))
+    else:
+        while left:
+            d += timedelta(days=step)
+            if d.weekday() < 5:
+                left -= 1
+    basis = "calendar days" if calendar == "calendar" else "working days (Monday to Friday, no holiday calendar)"
+    return _ok("shift_date", {"start": start, "days": int(n), "calendar": calendar, "date": d.isoformat()},
+               [f"shifted by {int(n)} {basis}"], [])
+
+
 def convert_units(qty: float, from_uom: str, to_uom: str) -> dict[str, Any]:
     result = _convert(_number(qty, "qty"), from_uom, to_uom)
     _, f_from = _unit(from_uom)
