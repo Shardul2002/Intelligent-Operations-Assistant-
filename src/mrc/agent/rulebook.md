@@ -1,4 +1,4 @@
-# Company rulebook (version r-v5)
+# Company rulebook (version r-v6)
 
 Policy for judging material readiness; not data description (see the data guides), not procedure.
 
@@ -23,6 +23,20 @@ Where sources report the same fact, prefer them in this order (first is most tru
   value as current.
 - **Project, BOM and milestone dates:** the system of record.
 A source that is unavailable is skipped: use the next in the order and name the gap.
+
+## Reading messages and documents
+- A message is firm only if it commits without hedging ("should", "tentatively") or a condition. A hedged one is probable; an
+  offer that depends on an approval or a fee is no promise until then.
+- Quoted earlier text is history, not a new statement. A later message that corrects or cancels an earlier one replaces it: read
+  a thread to its end.
+- A request nobody confirmed, or a conversation that stops without a decision, is not a reservation, an approval or an agreement.
+- An agreement or amendment (the latest in force) binds over what a representative writes; give its figure and say when a message
+  differs.
+- Offer a substitute only if its specification approves it, and state any condition. A hold notice and its latest release say what
+  is held now.
+- An expedite fee needs approval, in writing before the supplier's deadline, by the role the procedure names for its amount; until
+  then it is not approved, and approval by a lower role is not valid.
+- A blank means no data, not zero. Values on different scales (0.92 and 95%) are brought to one scale, and that is stated.
 
 ## Checking sources
 Before relying on one source for a fact, check every other source that holds the same fact. A disagreement

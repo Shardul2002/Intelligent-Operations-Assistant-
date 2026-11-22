@@ -16,7 +16,7 @@ Checks, each pass / partial / fail / na, with expected and observed shown:
               plus inbound may be shown as one available total (usable_now + inbound_by_date)
 - wrong_values  none of the card's `superseded_wrong_answer` values appears (a stale-source answer)
 - calculations  the same expected figures appear in the calculator's own results (for a material-named entry, in that
-                material's results), whatever the card chose to show
+                material's results), whatever the card chose to show; `expected.calculated` lists the keys that must, [] for a lookup
 - headline    if the card names `expected.answer_figure` (a key in `expected.numbers`), the headline states that figure
 - plan        the sources the plan named cover the sources `required_evidence` comes from (traces from before D27 have none)
 - evidence    recall of `required_evidence` among what the run actually retrieved
@@ -235,11 +235,13 @@ def _calc_check(spec: dict[str, Any], calcs: list[CalcResult]) -> dict[str, Any]
     """Did the calculator itself produce the expected figures? Separate from the card: a wrong figure the card happens
     not to show is still a wrong calculation. Dates are not checked here."""
     expected: list[tuple[str, float, float, str | None]] = []
+    only = (spec.get("expected") or {}).get("calculated")  # the keys the calculator must produce; a lookup card lists none
     for block in (spec.get("expected") or {}).get("numbers") or []:
         if "superseded_wrong_answer" in block:
             continue
         tol = max(float(block.get("tolerance") or 0.0), MIN_TOLERANCE)
-        expected += [(k, v, tol, block.get("material")) for k, v in _scalars(block) if isinstance(v, float)]
+        expected += [(k, v, tol, block.get("material")) for k, v in _scalars(block)
+                     if isinstance(v, float) and (only is None or k in only)]
     if not expected:
         return _check("calculations", "none checkable", "-", "na")
     results = [c.result for c in calcs]

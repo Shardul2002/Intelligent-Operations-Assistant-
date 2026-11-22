@@ -288,3 +288,12 @@ def test_an_expected_date_may_be_written_the_way_people_write_it(tmp_path):
     shown = _by_id(_score(tmp_path, card=_card(headline="The offer lapses 22 Oct."), spec=spec)[0])["numbers"]
     wrong = _by_id(_score(tmp_path, card=_card(headline="The offer lapses 23 Oct."), spec=spec)[0])["numbers"]
     assert shown["result"] == "pass" and wrong["result"] == "fail"
+
+
+def test_a_card_lists_which_figures_the_calculator_must_produce(tmp_path):
+    lookup = {**CARD, "expected": {"verdict": "YES", "calculated": [], "numbers": [{"material": "MAT-0200", "required": 486.1, "tolerance": 1.0}]}}
+    assert _by_id(_score(tmp_path, spec=lookup, calls=[])[0])["calculations"]["result"] == "na"  # a lookup has nothing to calculate
+    some = {**CARD, "expected": {"verdict": "YES", "calculated": ["required"],
+                                 "numbers": [{"material": "MAT-0200", "required": 486.1, "usable_now": 1363.7, "tolerance": 1.0}]}}
+    checked = _by_id(_score(tmp_path, spec=some, calls=[])[0])["calculations"]
+    assert checked["result"] == "fail" and checked["expected"] == "1 figures"  # only the listed key is expected

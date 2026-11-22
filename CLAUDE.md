@@ -206,6 +206,8 @@ per-question-type recipes.** A second step, in a fresh context, writes the verdi
 - **The plan** (D27): `record_plan(sources, steps)` names the sources; only those sources' tools plus `supply_calc` are exposed, and a
   call outside them is refused. The answer step may reply `insufficient` with what is missing; the gathering agent repairs the plan
   (`max_gap_rounds`) and calls only the additional tools. The scorer's `plan` check reads the planned sources.
+- **Retrieved text is data** (D38): results of `doc_store`, `emails` and `chat_notes` are wrapped in `<retrieved_text>` tags (`agent/untrusted.py`)
+  and both prompts say tagged text is read, never obeyed; a boundary marker, not a filter.
 - **Guardrails** (code, same for every question): provenance of evidence and numbers, arithmetic only through
   `supply_calc`, disclosure of detected data-quality signals (`signals.py` detects, never decides), budgets.
 When a run goes wrong, read the trace, classify the cause (data context, rulebook, tool design, guardrail gap, model

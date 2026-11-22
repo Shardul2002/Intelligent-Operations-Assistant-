@@ -44,3 +44,13 @@ def test_a_date_is_stated_in_iso_or_the_way_people_write_it():
         assert states(text, "2026-11-24"), text
     assert not states("Arrives 14 Nov.", "2026-11-24") and not states("Arrives 24 Dec.", "2026-11-24")
     assert not states("Arrives 124 Nov.", "2026-11-24")  # a day number inside a larger number is not the day
+
+
+def test_a_date_written_as_people_write_it_is_supported_when_a_result_holds_that_date():
+    from mrc.agent.verifier import unsupported
+
+    dates = {"2026-10-22", "2026-11-24"}
+    assert unsupported("The offer lapses 22 Oct.", set(), dates) == []
+    assert unsupported("Dispatch on November 24, 2026.", set(), dates) == [] and unsupported("Oct 22nd works", set(), dates) == []
+    assert unsupported("Pulled in to 2 Nov.", set(), dates) == ["2"]  # no result holds 2 Nov
+    assert unsupported("It lapses 24 Dec.", set(), dates) == ["24"]    # the day matches but the month does not

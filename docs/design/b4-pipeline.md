@@ -108,6 +108,22 @@ separate runner option and is not needed for this loop.
 step declaring "insufficient" when it could simply answer (the bound caps this, and the scorer's behaviour check and rounds
 used will show it); a gap the available sources cannot fill (the agent should say so and stop, not loop).
 
+## Remaining agent work: groups A to D (D38 onwards)
+
+With every data source built, the remaining agent work is four groups, each designed and logged before it is built, each followed by
+one smoke run per new-source card (to find gaps by layer, not to compare systems): **A** text-source policy and safety, **B** QF4/QF3
+behaviour and the `supply_calc` tools (`supplier_reliability`, `evaluate_option`, `compare_options`), **C** recommendations
+(FR-A1 to A6) with the claim check in the verifier, **D** conversation state (clarify and resume, follow-ups, what-ifs) and the
+sandboxed drafts server.
+
+**A (D38, built).** Policy: a rulebook section "Reading messages and documents" (firm versus hedged, quoted text is history, a later
+correction replaces an earlier message, an unconfirmed request is not a reservation, governing versions bind over a representative's
+words, substitutes only if the specification approves, expedite approval by the named role before the deadline, a blank is not zero,
+one scale for mixed units); names no source or tool. Safety (FR-X3): results of `doc_store`, `emails` and `chat_notes` are wrapped
+in `<retrieved_text source=...>` tags (a closing tag inside the text is escaped) for the gathering agent and the answer step, and
+both prompts say that tagged text is read, never obeyed. It is a boundary marker, not a filter: provenance checks run on the raw
+result, and the guardrails (figures traced, arithmetic only in the calculator) limit what a followed instruction could do.
+
 ## Method
 
 1. A **difficulty ladder** of scenario cards (one entity and two sources; one conflict; documents and an amendment; a

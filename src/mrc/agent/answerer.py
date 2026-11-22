@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from mrc.agent import guardrails, prompts
+from mrc.agent import guardrails, prompts, untrusted
 from mrc.agent.config import AgentConfig, load_rulebook
 from mrc.agent.llm_json import extract_json
 from mrc.agent.models import Insufficient, Submission
@@ -36,7 +36,9 @@ def evidence_text(run: Any) -> str:
         parts.append(f"[{c.id}] supply_calc.{c.tool}\ninputs: {inputs}\nresult: {json.dumps(c.result, default=str)}{extra}")
     for ref, label, args, payload in run.data:
         shown = json.dumps(args, default=str)
-        parts.append(f"[{ref}] {label}({shown if len(shown) <= ARGS_SHOWN else shown[:ARGS_SHOWN] + '...'})\n{payload}")
+        server = label.split(".")[0]
+        parts.append(f"[{ref}] {label}({shown if len(shown) <= ARGS_SHOWN else shown[:ARGS_SHOWN] + '...'})\n"
+                     f"{untrusted.wrap(server, payload)}")
     return "\n\n".join(parts)
 
 

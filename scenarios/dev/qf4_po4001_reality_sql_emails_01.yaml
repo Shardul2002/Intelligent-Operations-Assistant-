@@ -12,6 +12,7 @@ questions:
 expected:
   verdict: "N/A"   # a date question, not yes/no; scored on the figures below
   answer_figure: real_date   # the headline must state it
+  calculated: [slip_days]   # the day count between the two dates is a calculation (days_between); the rest is read
   confidence: MEDIUM   # the ERP and the supplier disagree and the rules settle it (latest firm statement)
   numbers:
     - purchase_order: PO-4001

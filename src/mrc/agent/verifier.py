@@ -9,12 +9,15 @@ from datetime import date
 from typing import Any, Iterable
 
 from mrc.agent.models import CalcResult, Computation, EvidenceItem
+from mrc.mcp_servers.textmeta import _MONTH, _MONTHS
 
 TOLERANCE = 0.051  # a quoted number may differ from the real one by rounding (113.15 -> 113.2), no more
 
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _ID = re.compile(r"\b[A-Z][A-Za-z]*(?:-[A-Za-z0-9]+)+\b")  # MAT-0200, PRJ-1000, CTR-PRJ-1000, STORE-A, ev_0001-style refs
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+# a date as people write it: "22 Oct", "22nd October 2026", "November 24, 2026"
+_WRITTEN = re.compile(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH}\b(?:,?\s+\d{{4}})?|{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?)", re.I)
 
 
 def _numbers_in(value: Any) -> Iterable[float]:
@@ -73,7 +76,14 @@ def states(text: str, value: Any) -> bool:
 def unsupported(text: str, nums: set[float], dates: set[str]) -> list[str]:
     """Numbers and dates in `text` that no result supports."""
     bad = [d for d in _DATE.findall(text) if d not in dates]
-    stripped = _ID.sub(" ", _DATE.sub(" ", text))
+    known_days = {(int(d[5:7]), int(d[8:10])) for d in dates}
+
+    def supported_written_date(m: re.Match) -> str:  # "22 Oct" is fine when a result holds 2026-10-22; otherwise it stays and is checked
+        day = int(m.group(1) or m.group(4))
+        month = _MONTHS[(m.group(2) or m.group(3))[:3].lower()]
+        return " " if (month, day) in known_days else m.group(0)
+
+    stripped = _ID.sub(" ", _DATE.sub(" ", _WRITTEN.sub(supported_written_date, text)))
     for m in _NUMBER.finditer(stripped):
         n = float(m.group().replace(",", ""))
         if not any(abs(n - a) <= TOLERANCE for a in nums):

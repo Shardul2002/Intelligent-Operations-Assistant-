@@ -11,6 +11,7 @@ questions:
 
 expected:
   verdict: "NO"
+  calculated: []   # a lookup: nothing here comes from the calculator
   confidence: HIGH   # the log, the chat and the mail agree; nothing conflicts
   numbers:
     - purchase_order: PO-4005

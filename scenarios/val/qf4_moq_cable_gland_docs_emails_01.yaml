@@ -12,6 +12,7 @@ questions:
 expected:
   verdict: "N/A"   # a quantity question, not yes/no; scored on the figures below
   answer_figure: moq_units
+  calculated: []   # a lookup: nothing here comes from the calculator
   confidence: MEDIUM   # the agreement and the supplier's mail disagree and the rules settle it (the governing amendment)
   numbers:
     - supplier: SUP-1004

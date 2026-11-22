@@ -17,7 +17,7 @@ import asyncio
 import json
 from typing import Any
 
-from mrc.agent import answerer, composer, guardrails, prompts, signals, verifier
+from mrc.agent import answerer, composer, guardrails, prompts, signals, untrusted, verifier
 from mrc.agent.config import load_config, load_rulebook, world_as_of
 from mrc.agent.mappers import EvidenceFactory, map_result
 from mrc.agent.mcp_pool import BudgetExceeded, McpPool
@@ -136,7 +136,7 @@ async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str,
     run.seen.add(ref, payload)
     found = signals.detect(run.evidence, run.as_of, cfg) + signals.detect_unused_reservations(run.evidence, run.calcs, cfg)
     notes = _note(run.book.update(found))
-    return f"[{ref}]\n{payload}" + (f"\n{notes}" if notes else "")
+    return f"[{ref}]\n{untrusted.wrap(server, payload)}" + (f"\n{notes}" if notes else "")
 
 
 def _template_card(sub: Submission | None, verdict: str, headline: str, trace_id: str, caveats: list[str]) -> AnswerCard:
@@ -150,6 +150,7 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
                        must_state=answer.text if answer else None)
     confidence = "LOW" if run.violations else sub.confidence
     nums, dates = verifier.allowed(comp, run.evidence, run.calcs)
+    dates |= run.seen.known_dates()  # a date in any result the run was shown may be written in the card
     fix: list[str] | None = None
     wording = None
     for attempt in range(1, WORDING_ATTEMPTS + 1):
