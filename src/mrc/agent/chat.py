@@ -55,11 +55,16 @@ def render(result: AgentResult) -> str:
     return "\n".join(out)
 
 
+def open_tracer(session: Session, text: str) -> Tracer:
+    """The tracer for one turn of a session (the API opens it itself so it can stream the trace file while the turn runs)."""
+    config = {"session": session.session_id, "turn": len(session.turns) + 1, "provider": os.environ.get("LLM_PROVIDER", "groq")}
+    return Tracer(DEFAULT_OUT_DIR, question=text, system="b4", as_of=session.as_of, model=llm_client.model(),
+                  prompt_versions=load_config().prompt_versions, config=config)
+
+
 def say(session: Session, text: str) -> AgentResult:
     """One turn: a traced run, then the session saved."""
-    config = {"session": session.session_id, "turn": len(session.turns) + 1, "provider": os.environ.get("LLM_PROVIDER", "groq")}
-    with Tracer(DEFAULT_OUT_DIR, question=text, system="b4", as_of=session.as_of, model=llm_client.model(),
-                prompt_versions=load_config().prompt_versions, config=config) as tracer:
+    with open_tracer(session, text) as tracer:
         result = agent.turn_sync(session, text, tracer)
     session.save()
     return result

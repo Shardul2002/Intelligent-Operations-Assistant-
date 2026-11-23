@@ -1,0 +1,38 @@
+# Demo buttons in the UI (project.md D45): real cases from the generated data, not the first draft's invented ones.
+# `ask` is sent as the first message; `followups` are offered as chips once it has been answered.
+demos:
+  - id: gamma-dispatch
+    title: Can Gamma dispatch on 3 Nov?
+    subtitle: A shortage, ranked actions, and what doing nothing costs
+    ask: Can we dispatch Project Gamma by 3 Nov? What is blocking?
+    followups:
+      - Draft an email to the supplier of the aluminium sheet asking to expedite PO 4005.
+      - What if PO 4005 arrives on 2 Nov?
+  - id: po4001-date
+    title: When will PO 4001 really arrive?
+    subtitle: The ERP and the supplier's mail disagree
+    ask: What is the realistic delivery date for PO 4001?
+    followups:
+      - And PO 4003?
+      - What if PO 4003 arrives 7 days earlier than its latest firm date?
+  - id: relay-clarify
+    title: Do we have enough control relays?
+    subtitle: An ambiguous question, so it asks first
+    ask: Do we have enough Control Relay stock?
+    followups: []
+  - id: portfolio
+    title: Which projects are at risk in 30 days?
+    subtitle: A portfolio scan with penalty exposure
+    ask: Which projects are at risk in the next 30 days because of materials, and what is the penalty exposure?
+    followups: []
+  - id: fastener-hold
+    title: Is there enough M10 fastener for two projects?
+    subtitle: A quality hold that exists only in chat
+    ask: Is there enough MAT-0222 (SS Fastener M10) for Alpha and Gamma together?
+    followups:
+      - What if the 40 pcs on hold are released?
+  - id: supplier-scorecard
+    title: Which supplier delivers latest?
+    subtitle: A messy scorecard with mixed scales and a hidden column
+    ask: Which supplier has the worst on-time delivery record on the supplier scorecard, and how late is it on average?
+    followups: []

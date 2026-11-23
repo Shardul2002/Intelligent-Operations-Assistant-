@@ -213,7 +213,7 @@ def test_when_repairs_run_out_the_card_goes_out_low_with_the_problem_listed(scri
     result = scripted([_plan(["x"]), _call("done_gathering")], answers=[bad, bad, bad])
     assert result.outcome == "answered" and result.card.confidence == "LOW"
     assert any("cites nothing" in v for v in result.violations)
-    assert any(c.startswith("Unresolved:") for c in result.card.conflicts_and_caveats)
+    assert any(c.startswith("Unresolved check:") for c in result.card.not_verified)
 
 
 def test_wording_with_an_untraceable_figure_falls_back_to_the_template(scripted):

@@ -157,8 +157,9 @@ async def _data_tool(run: _Run, pool: McpPool, tracer: Tracer, cfg, server: str,
                 tracer.repair(f"{server}.{tool} refused: {reason}", detail={"args": args})
                 return ("Rejected, nothing was calculated: " + reason + ". Pass values exactly as they appear in earlier "
                         "[call_N] / [calc_N] results; do not compute them yourself. A figure you worked out (a rate, a total, a "
-                        "difference) is in no result: get it from a supply_calc tool first, or pass the quantities and dates it is "
-                        "made from, as the results show them, to a tool that takes them.")
+                        "difference, or a total over several rows such as stock across stores) is in no result: get it from a supply_calc tool "
+                        "first (availability_waterfall nets and sums stock rows), or pass the quantities and dates it is made from, as the "
+                        "results show them, to a tool that takes them.")
             run.violations.append(f"{tool}: {reason}")  # repairs used up: let it through, but it is on the card
     if server == DRAFT_SERVER:
         problems = _draft_problems(run, args)
@@ -225,13 +226,13 @@ async def _compose(run: _Run, tracer: Tracer, question: str, sub: Submission, ca
     if wording is None:
         wording = composer.template_wording(sub.verdict, comp)
     return AnswerCard(verdict=sub.verdict, confidence=confidence, headline=wording.headline, key_numbers=sub.key_numbers,
-                      why=wording.why, conflicts_and_caveats=caveats, not_verified=sub.not_verified, actions=sub.actions,
+                      why=wording.why, conflicts_and_caveats=caveats, not_verified=sub.not_verified + [f"Unresolved check: {v}" for v in run.violations], actions=sub.actions,
                       do_nothing=sub.do_nothing, escalation=sub.escalation, what_if=sub.what_if, trace_id=tracer.trace_id)
 
 
 def _caveats(run: _Run, sub: Submission) -> list[str]:
     lines = [f"{run.book.current[d.signal_id].summary} -> {d.handling}" for d in sub.disclosed if d.signal_id in run.book.current]
-    return lines + [f"Assumption: {a}" for a in sub.assumptions] + [f"Unresolved: {v}" for v in run.violations]
+    return lines + [f"Assumption: {a}" for a in sub.assumptions]
 
 
 def _result(run: _Run, outcome: str, card: AnswerCard | None = None, question: str | None = None) -> AgentResult:
@@ -347,7 +348,7 @@ async def turn(session: Session, text: str, tracer: Tracer) -> AgentResult:
     session.messages, session.state = messages, state.snapshot()
     session.pending = result.question_for_user if result.outcome == "clarify" else None
     session.turns.append({"user": text, "outcome": result.outcome, "card": result.card.model_dump() if result.card else None,
-                          "question_for_user": result.question_for_user, "trace_id": result.card.trace_id if result.card else None})
+                          "question_for_user": result.question_for_user, "trace_id": tracer.trace_id})
     return result
 
 

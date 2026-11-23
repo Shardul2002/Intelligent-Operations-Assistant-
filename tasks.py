@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 
@@ -44,6 +45,17 @@ def test() -> None:
     subprocess.run([sys.executable, "-m", "pytest", "tests/"], check=True)
 
 
+def ui(skip_build: bool) -> None:
+    """Build the React app (needs Node) and serve it with the API at http://127.0.0.1:8000."""
+    front = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend")
+    if not skip_build:
+        npm = "npm.cmd" if os.name == "nt" else "npm"
+        if not os.path.isdir(os.path.join(front, "node_modules")):
+            subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=front, check=True)
+        subprocess.run([npm, "run", "build"], cwd=front, check=True)
+    subprocess.run([sys.executable, "-m", "mrc.api"], check=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="task", required=True)
@@ -51,6 +63,8 @@ def main() -> None:
     data_parser = sub.add_parser("data", help="Regenerate data/erp_database.db from configs/world.yaml")
     data_parser.add_argument("--seed", type=int, default=None, help="Override configs/world.yaml's seed")
     sub.add_parser("test", help="Run the test suite")
+    ui_parser = sub.add_parser("ui", help="Build the web UI and serve it with the API on port 8000")
+    ui_parser.add_argument("--skip-build", action="store_true", help="Serve the existing frontend/dist without rebuilding")
     args = parser.parse_args()
 
     if args.task == "setup":
@@ -59,6 +73,8 @@ def main() -> None:
         data(args.seed)
     elif args.task == "test":
         test()
+    elif args.task == "ui":
+        ui(args.skip_build)
 
 
 if __name__ == "__main__":

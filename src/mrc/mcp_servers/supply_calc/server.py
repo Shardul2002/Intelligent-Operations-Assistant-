@@ -103,7 +103,7 @@ def evaluate_option(
 ) -> dict[str, Any]:
     """Is one way of closing a shortage feasible, and what would it do? kind: 'expedite' (a PO delivered earlier:
     arrives_on is the pulled-in date, act_by the supplier's deadline, fee the charge), 'substitute' (stock of an approved
-    alternative: omit arrives_on, it is on hand), or 'reorder' (lead_time_days, moq, unit_cost). Pass the facts you read, each
+    alternative: omit arrives_on, it is on hand; option_qty is its usable stock from availability_waterfall, never a sum you add up), or 'reorder' (lead_time_days, moq, unit_cost). Pass the facts you read, each
     exactly as a result shows it. Returns feasible with the violations (deadline passed, arrives after needed_by), gap closed,
     cost, arrival date, and needs_approval (the role you pass) and conditions. Never recommend an action whose result says
     feasible false."""
