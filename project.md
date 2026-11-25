@@ -173,8 +173,8 @@ Timeline is indicative for one person at part-time pace; adjust to your budget.
 - `instructions.md`: rules for building. Load it first in each development session.
 
 ## 11. Portfolio checklist
-- [ ] README opens with the real problem and a 60-second demo GIF
-- [ ] `make setup && make data && make demo` works from a clean clone
+- [x] README opens with the real problem (the demo GIF still has to be recorded: docs/media/RECORDING.md)
+- [x] `python tasks.py quickstart` (setup, data, ui) replaces `make setup && make data && make demo` (not yet tried on a truly clean clone)
 - [ ] Four flagship demos scripted and reproducible
 - [ ] Evaluation report with baselines, ablations, confidence intervals, failure analysis
 - [ ] "What did not work" section, with evidence

@@ -47,7 +47,7 @@ python tasks.py data --seed 7       # same, overriding the configured seed
 python tasks.py test                # pytest tests/
 ```
 
-Web UI (D45): `python tasks.py ui` builds `frontend/` (React + Vite, needs Node) and serves it with the API at
+Web UI (D45): `python tasks.py quickstart` runs setup + data + ui from a clean clone; `python tasks.py ui` builds `frontend/` (React + Vite, needs Node) and serves it with the API at
 http://127.0.0.1:8000 (`--skip-build` reuses `frontend/dist`). For frontend work run `python -m mrc.api` and, in
 `frontend/`, `npm run dev` (port 5173, proxies `/api`). The API (`src/mrc/api/app.py`) only wraps `agent.turn_sync`; keep logic
 in the agent, not in the API or the page. Same LLM key setup as below.

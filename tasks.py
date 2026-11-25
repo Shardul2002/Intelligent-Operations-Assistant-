@@ -56,6 +56,15 @@ def ui(skip_build: bool) -> None:
     subprocess.run([sys.executable, "-m", "mrc.api"], check=True)
 
 
+def quickstart() -> None:
+    """From a clean clone: install, generate the synthetic company, build the UI and serve it."""
+    setup()
+    data(None)
+    if not os.path.exists(".env"):
+        print("note: no .env found. Create one with LLM_PROVIDER=gemini and GEMINI_API_KEY=<your key> (see README) before asking questions.")
+    ui(False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="task", required=True)
@@ -63,6 +72,7 @@ def main() -> None:
     data_parser = sub.add_parser("data", help="Regenerate data/erp_database.db from configs/world.yaml")
     data_parser.add_argument("--seed", type=int, default=None, help="Override configs/world.yaml's seed")
     sub.add_parser("test", help="Run the test suite")
+    sub.add_parser("quickstart", help="setup + data + ui in one go (a clean clone to a running app)")
     ui_parser = sub.add_parser("ui", help="Build the web UI and serve it with the API on port 8000")
     ui_parser.add_argument("--skip-build", action="store_true", help="Serve the existing frontend/dist without rebuilding")
     args = parser.parse_args()
@@ -73,6 +83,8 @@ def main() -> None:
         data(args.seed)
     elif args.task == "test":
         test()
+    elif args.task == "quickstart":
+        quickstart()
     elif args.task == "ui":
         ui(args.skip_build)
 
