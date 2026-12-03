@@ -42,7 +42,7 @@ from mrc.tracing.metrics import compute, load_events
 from mrc.tracing.tracer import DEFAULT_OUT_DIR
 
 load_dotenv()
-app = FastAPI(title="Material Readiness Copilot")
+app = FastAPI(title="Provenance Operations Assistant")
 TURN_LOCK = threading.Lock()
 SESSIONS: dict[str, Session] = {}
 SAFE_ID = re.compile(r"^[A-Za-z0-9_\-]+$")

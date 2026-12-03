@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Material Readiness Copilot: a natural-language assistant for operations leadership at a
+Provenance Operations Assistant: a natural-language assistant for operations leadership at a
 *fictional* project-based manufacturer, answering "will we have the material for this
 project?" by planning which sources to check, retrieving evidence through MCP tools
 (SQL, Excel, docs, emails, chat), reconciling conflicts explicitly, computing answers

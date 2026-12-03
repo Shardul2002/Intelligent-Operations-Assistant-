@@ -1,5 +1,5 @@
 -- ============================================================================
--- Material Readiness Copilot - erp_database schema
+-- Provenance Operations Assistant - erp_database schema
 -- Maps to requirements.md section 7.3 (ERP schema sketch) and DR-G4/DR-G1.
 -- Target: SQLite (TR-5). All quantities carry explicit uom; conversion happens
 -- only through supply_calc.convert_units (instructions.md section 3) - this

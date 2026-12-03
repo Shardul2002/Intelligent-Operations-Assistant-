@@ -111,7 +111,7 @@ export default function App() {
     <div className={"app" + (panelOpen ? " with-side" : "")}>
       <header className="topbar">
         <div className="brand">
-          <strong>Material Readiness Copilot</strong>
+          <strong>Provenance Operations Assistant</strong>
           {config && (
             <span className="muted">
               Data as of {config.as_of} - {config.model}

@@ -1,4 +1,4 @@
-# Material Readiness Copilot: Requirements Specification
+# Provenance Operations Assistant: Requirements Specification
 
 Version 0.4 | 18 Oct 2026
 Companion files: `project.md` (story, architecture, plan) and `instructions.md` (rules for building).

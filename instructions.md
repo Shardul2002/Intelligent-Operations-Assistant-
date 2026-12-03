@@ -1,4 +1,4 @@
-# instructions.md: Rules for Building the Material Readiness Copilot
+# instructions.md: Rules for Building the Provenance Operations Assistant
 
 Load this file at the start of every development session, with `project.md`. IDs (FR-, CH-, MCP-, EV-, QF-) refer to `requirements.md`. If a rule here conflicts with a shortcut, the rule wins. If a rule is wrong, propose a change and log it in the decision log in `project.md`.
 

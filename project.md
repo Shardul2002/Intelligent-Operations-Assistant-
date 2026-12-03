@@ -1,6 +1,6 @@
-# Project: Material Readiness Copilot
+# Project: Provenance Operations Assistant
 
-Working name: **Material Readiness Copilot** (placeholder; rename freely)
+Name: **Provenance Operations Assistant** (formerly Material Readiness Copilot; the Python package is still `mrc`)
 Version 0.3 | 18 Oct 2026 | Read with `requirements.md` (what) and `instructions.md` (how to build).
 
 ---
@@ -75,7 +75,7 @@ Evaluation harness wraps this: scenario cards → agent → card → scored agai
 ## 6. Repository layout (proposed)
 
 ```
-material-readiness-copilot/
+provenance-operations-assistant/
   README.md  project.md  requirements.md  instructions.md
   tasks.py  pyproject.toml   # tasks.py replaces Makefile - D12, no `make` on the dev machine
   configs/                  # as_of, budgets, reconciliation rules, units, thresholds
