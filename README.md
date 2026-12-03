@@ -157,6 +157,19 @@ python -m mrc.agent.chat --say "Can we dispatch Project Gamma by 3 Nov?"    # th
 `LLM_PROVIDER` can be `groq`, `openrouter` or `gemini`; `LLM_MODEL` overrides the model. Recorded runs used
 `gemini-3.5-flash-lite`. On free tiers a question can take from seconds to several minutes.
 
+## Run with Docker
+
+Needs only Docker. Create the same `.env` file, then:
+
+```
+docker compose up --build       # first build takes several minutes; open http://127.0.0.1:8000
+docker compose down             # stop and remove the container
+```
+
+The image builds the UI in a Node stage, generates the synthetic company during the build, and runs as a non-root user.
+The API key is read from `.env` at run time and is never copied into the image. The port is published to your machine
+only, because the app has no login.
+
 ## Repository map
 
 | Path | What |

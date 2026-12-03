@@ -1,0 +1,12 @@
+# `docker compose up --build`, then open http://127.0.0.1:8000
+services:
+  app:
+    build: .
+    image: provenance-operations-assistant
+    env_file: .env                 # LLM_PROVIDER and the API key; read at run time, not stored in the image
+    ports:
+      - "127.0.0.1:8000:8000"      # reachable from this machine only: the app has no login
+    volumes:
+      - results:/app/results       # traces and saved conversations survive a restart
+volumes:
+  results:
