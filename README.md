@@ -1,40 +1,98 @@
-# Material Readiness Copilot
+# Provenance Operations Assistant
 
-**"Will we have the material for this project, and if not, what do we do?"** An assistant for operations leaders at a
-project-based manufacturer. It plans which sources to check, reads them through read-only MCP tools, shows where they
-disagree, does every calculation with deterministic code, and answers with a short decision card: verdict, the figures
-behind it, and ranked actions that have been checked for feasibility.
+**An LLM agent that answers "Will we have the material for this project, and if not, what do we do?" and shows the evidence
+for every figure it gives.**
 
-The company, its data and its mess are synthetic and fictional. The point is the engineering: how far an LLM agent can be
-trusted on an operations question when the facts sit in an ERP, Excel sheets, contracts, supplier emails and chat, and they
-do not agree.
+It plans which sources to check, reads an ERP, spreadsheets, contracts, supplier emails and chat through read-only MCP
+tools, surfaces the places where they disagree, does all arithmetic in deterministic code, and returns a short decision card
+with feasibility-checked actions.
+
+`Python` · `MCP` · `LLM tool use` · `FastAPI` · `React + TypeScript` · `SQLite` · `hybrid retrieval (BM25 + embeddings)`
+
+> The company, its data and its mess are synthetic and fictional. The subject is the engineering question: **how far can an
+> LLM be trusted with an operations decision when the facts are scattered and contradict each other?**
 
 <!-- Demo GIF: record it with docs/media/RECORDING.md, save as docs/media/demo.gif, then uncomment the next line.
 ![60-second demo](docs/media/demo.gif)
 -->
 
+## At a glance
+
+| | |
+|---|---|
+| **7 MCP servers** | ERP, Excel, documents, emails, chat, a deterministic calculator, sandboxed drafts |
+| **Evidence first** | every figure on a card links to the tool result or calculation behind it |
+| **Guardrails in code** | the same checks for every question, not prompt requests |
+| **Planted ground truth** | a seeded synthetic company with 34 planted defects and 19 hand-computed test cards |
+| **Deterministic scoring** | no LLM judge; scores are computed from a run's trace |
+| **Three baselines** | no tools, a single agent with all tools, and that agent with hybrid retrieval |
+| **Documented reasoning** | 45 logged design decisions, including the ones that were reversed |
+
 ## The problem
 
-A director asks "Can Gamma dispatch on 3 Nov?". The answer is spread over five places that disagree:
+In project-based manufacturing, a readiness question should take seconds and often takes days, because the answer is spread
+over sources that disagree:
 
 | Source | What it holds | A typical trap |
 |---|---|---|
 | ERP (SQLite) | stock, reservations, BOMs, purchase orders | a stale stock row, a duplicate PO line |
 | Excel | stores sheets, supplier scorecard, expedite log | a value that conflicts with the ERP, hidden sheets, units inside cells |
-| Documents (docx, pdf) | contracts, supplier agreements, specs, SOPs, hold notices | an amendment that supersedes a clause, a table inside a PDF |
+| Documents (docx, pdf) | contracts, supplier agreements, specs, procedures, hold notices | an amendment that supersedes a clause |
 | Emails | supplier threads | a hedged promise, later corrected |
 | Chat and minutes | internal notes | a quality hold the ERP never recorded |
 
-A plain "LLM with all the tools" answers confidently from one source and skips the rest. This project is built to do
-better, and to measure whether it does.
+Give a language model all of these tools and it tends to answer confidently from one of them.
 
-## What the answer looks like
+## What you get back
 
-A decision card, not an essay: **verdict** (YES / NO / AT RISK / CANNOT DETERMINE / N/A), **confidence**, the **key
-figures** (each one links to the exact tool result or calculation behind it), a few lines of **why**, the **conflicts and
-caveats** found, what was **not verified**, and **ranked actions** (expedite, approved substitute, reorder) each checked
-for feasibility, with what doing nothing would cost. Follow-ups ("and PO 4003?"), what-ifs ("what if it arrives on 2 Nov?")
-and drafts (a supplier email, saved for a person to send; nothing is ever sent) work in the same conversation.
+An illustrative, abridged card for *"Can we dispatch Project Gamma by 3 Nov?"* (figures from the scenario's ground truth):
+
+> **NO** · confidence MEDIUM
+> **Gamma cannot dispatch on 3 Nov: two materials are short.**
+>
+> | Material | Required | Usable now | Gap | Next delivery |
+> |---|---|---|---|---|
+> | Cable Gland PG16 | 159.3 pcs | 63.7 | 95.6 | 28 Nov |
+> | Aluminium Sheet 3mm | 261.2 kg | 104.5 | 156.7 | 4 Nov, one day late |
+>
+> **Action:** expedite PO 4005 (fee and approver shown, with the date to act by) · **Caveats:** some stock counts are old
+> **If nothing is done:** the contract's late-dispatch penalty applies
+
+In the app, each figure opens the raw rows or calculation behind it. Follow-ups ("and PO 4003?"), what-ifs ("what if it
+arrives on 2 Nov?") and draft supplier emails (saved for a person to send; nothing is ever sent) work in the same
+conversation.
+
+## Problems solved, and how
+
+Each row is a way LLM agents fail, and what this system does about it. Most were found by reading traces of real runs.
+
+| Failure | Solution |
+|---|---|
+| **The model does its own arithmetic** (it once added stock across stores itself) | All maths runs in `supply_calc`. A calculator input that appears in no earlier tool result is refused. |
+| **Confident answer from a single source** | Code detects stale, conflicting, duplicate and unit-less data. Each finding must be disclosed, and HIGH confidence is refused while sources are stale or disagree. |
+| **Invented names or dates** (a supplier that does not exist) | A verifier rejects any name or date that appears in no tool result. |
+| **Rows from the wrong material slip into a calculation** | The calculator refuses rows with a missing or different material ID; unused reservations are flagged. |
+| **Policy forgotten at the end of a long conversation** | A separate answer step, in a fresh context, applies the rulebook to the gathered evidence. |
+| **Recommendations that cannot be done** | An action is shown only if a calculation says it is feasible (deadline, arrival date, MOQ, approval). |
+| **Irrelevant tools tempt the agent** | The agent records a plan naming its sources; only those tools are exposed. Missing evidence sends it back to repair the plan. |
+| **Superseded contract clauses** | The document server marks each clause governing, superseded or pending, so amendment logic is in code. |
+| **Hedged or corrected emails** | Dates, vague phrases and cue words are extracted deterministically; a supplier date that differs from the ERP is flagged. |
+| **Instructions hidden in retrieved text** | Documents, emails and chat are wrapped as data and never obeyed. All tools are read-only. |
+| **Ambiguous or unanswerable questions** | The agent asks one clarifying question with options, or says it cannot determine and why. |
+
+## Why this design
+
+- **Trust is enforced, not requested.** A prompt asking a model to be careful is not a control. A refused tool call is.
+- **One agent, not a coded pipeline.** The first design had fixed planner and worker stages; it was replaced because it put
+  the plan in code. The agent now decides its path at runtime.
+- **Every failure is fixed in its own layer:** *data guides* (what a source holds), a versioned *rulebook* (company policy),
+  *tool design*, *guardrails*, or recorded as a *model limit*. Fixes that name a scenario or a material are not allowed, and
+  tests keep the rulebook free of specific records.
+- **Observable by default.** Every run writes a trace of model calls, tool calls, retries and decisions, so a provider outage
+  can be told apart from a model mistake.
+- **Vectors only where they help.** Text is searched with hybrid retrieval; tables stay behind typed tools.
+
+Full reasoning, including what did not work: [docs/design-decisions.md](docs/design-decisions.md).
 
 ## Architecture
 
@@ -42,7 +100,7 @@ and drafts (a supplier email, saved for a person to send; nothing is ever sent) 
 flowchart TD
     Q[User question] --> A
 
-    subgraph Agent["B4 agent: decides its path at runtime"]
+    subgraph Agent["Agent: decides its path at runtime"]
         direction TB
         A["Gathering agent<br/>record_plan(sources) → only those sources' tools are exposed"]
         A -->|tool calls| G{{"Guardrails (code, same for every question)<br/>provenance · arithmetic only via supply_calc ·<br/>signals disclosed · budgets"}}
@@ -54,82 +112,70 @@ flowchart TD
 
     G --> S1[(erp_sql)]
     G --> S2[(excel_files)]
-    G --> S3[(doc_store<br/>hybrid BM25 + vectors)]
+    G --> S3[(doc_store)]
     G --> S4[(emails)]
     G --> S5[(chat_notes)]
     G --> S6[["supply_calc<br/>waterfall · cover · penalty · options"]]
-    G --> S7[["drafts<br/>sandboxed, labelled, never sent"]]
+    G --> S7[["drafts<br/>sandboxed, never sent"]]
 
     C --> CARD[Decision card + trace]
     CARD --> UI["Web UI: card · evidence drawer · plan/trace/signals"]
 ```
 
-Three kinds of context steer the agent, and each wrong path is fixed in the right one (never by coding a plan):
+## How it is measured
 
-- **Data guides** (`guide.md` per MCP server): what a source contains. Facts only.
-- **The rulebook** (`src/mrc/agent/rulebook.md`, versioned): company policy. Definitions, which source to trust, what to do
-  when data is stale or sources disagree, how to grade confidence.
-- **Guardrails** (code): every number must trace to a tool result, arithmetic only through `supply_calc`, detected
-  data-quality signals must be disclosed, high confidence is refused when sources are stale or disagree, an action must cite
-  a calculation that says it is feasible.
+- A seeded generator builds the company and plants real-world mess, tagged against a catalogue of 18 challenge types. The
+  true answers sit in a folder that only the scorer reads ([docs/data-generation.md](docs/data-generation.md)).
+- 19 scenario cards, computed by hand from the data and split into dev (10), validation (5) and holdout (4), define the
+  expected verdict, figures and behaviour. Holdout is never used for tuning.
+- A deterministic scorer checks verdict, confidence, figures, evidence, disclosures, actions and brevity from the trace.
 
-Retrieved text (documents, emails, chat) is wrapped as data and never obeyed. All tools are read-only; the SQLite
-connection is opened `mode=ro` at the driver level.
+**Status:** development is complete. Cards have been smoke-tested on a small free-tier model, with large run-to-run
+variance. The controlled comparison against the three baselines, with repeated runs, is **pending API capacity**, so this
+README makes no headline performance claim.
 
 ## Quick start
 
-Needs Python 3.11+ and Node 18+ (for the UI).
+Needs Python 3.11+ and Node 18+.
 
 ```
 git clone <this repo> && cd <this repo>
 python tasks.py quickstart      # install, generate the synthetic company, build the UI, serve it
 ```
 
-Before the app can answer, create a `.env` file in the repo root containing two lines (a free Gemini key works):
-`LLM_PROVIDER=gemini` and `GEMINI_API_KEY=<your key>`. Then open http://127.0.0.1:8000 and click one of the demo cases. The pieces separately:
+Before asking a question, create a `.env` file in the repo root containing `LLM_PROVIDER=gemini` and
+`GEMINI_API_KEY=<your key>` (a free key works). Then open http://127.0.0.1:8000 and pick a demo case.
 
 ```
 python tasks.py setup           # pip install -e .[dev]
-python tasks.py data            # regenerate the whole synthetic company (deterministic, seed in configs/world.yaml)
+python tasks.py data            # regenerate the synthetic company (deterministic, seed in configs/world.yaml)
 python tasks.py ui              # build the frontend and serve it with the API (--skip-build to reuse the build)
-python tasks.py test            # the test suite (offline; the agent tests use scripted model replies)
-python -m mrc.agent.chat --say "Can we dispatch Project Gamma by 3 Nov?"    # same agent in the terminal
+python tasks.py test            # test suite (offline; agent tests use scripted model replies)
+python -m mrc.agent.chat --say "Can we dispatch Project Gamma by 3 Nov?"    # the agent in the terminal
 ```
 
-Other providers: `LLM_PROVIDER=groq|openrouter|gemini` plus the matching `*_API_KEY`; `LLM_MODEL` overrides the model.
-The model used for the recorded runs is `gemini-3.5-flash-lite`. Free tiers rate-limit, so a single question can take
-anywhere from 10 seconds to several minutes.
+`LLM_PROVIDER` can be `groq`, `openrouter` or `gemini`; `LLM_MODEL` overrides the model. Recorded runs used
+`gemini-3.5-flash-lite`. On free tiers a question can take from seconds to several minutes.
 
-## What is in the repository
+## Repository map
 
 | Path | What |
 |---|---|
-| `src/mrc/mcp_servers/` | seven MCP servers: `erp_sql`, `excel_files`, `doc_store`, `emails`, `chat_notes`, `supply_calc`, `drafts` |
-| `src/mrc/agent/` | the B4 agent: gathering loop, answer step, composer, verifier, guardrails, signals, sessions |
-| `src/mrc/baselines/` | B1 (no tools), B2 (one agent, every tool, no guardrails), B3 (B2 + hybrid text retrieval) |
-| `src/mrc/datagen/` | seeded generators for the synthetic company, with planted defects ([docs/data-generation.md](docs/data-generation.md)) |
-| `src/mrc/eval/` | deterministic scorer and comparison table (reads the hidden truth; agent code never does) |
+| `src/mrc/mcp_servers/` | the seven MCP servers, each with a short data guide |
+| `src/mrc/agent/` | gathering loop, answer step, composer, verifier, guardrails, signals, sessions, rulebook |
+| `src/mrc/baselines/` | the three baselines and the swappable LLM provider |
+| `src/mrc/datagen/` | seeded generators with planted defects |
+| `src/mrc/eval/` | scorer and comparison table |
+| `src/mrc/tracing/` | run traces and metrics |
 | `src/mrc/api/`, `frontend/` | FastAPI backend and React UI |
-| `scenarios/` | 19 hand-computed scenario cards (dev 10, val 5, holdout 4) |
-| `docs/` | [design decisions](docs/design-decisions.md), [B4 pipeline](docs/design/b4-pipeline.md) |
-| `project.md`, `requirements.md`, `instructions.md` | story and decision log, the contract, the build rules |
+| `scenarios/`, `tests/` | scenario cards and the test suite |
+| `docs/` | [design decisions](docs/design-decisions.md), [data generation](docs/data-generation.md), [agent pipeline](docs/design/b4-pipeline.md) |
+| `project.md`, `requirements.md` | story with decision log, and the requirements contract |
 
-## How it is evaluated
+## Limits and next steps
 
-The dataset plants known mess (18 challenge types such as conflicting sources, stale data, amendments, hedged emails,
-ambiguous names) and keeps the true answers hidden in `data/truth/`. Each scenario card holds a question, an expected
-verdict, key numbers with tolerances and the challenges it exercises. The scorer is deterministic (no LLM judge) and reads
-only a run's trace and the card. The systems compared are B1 to B4 and ablations of B4. Holdout cards are reported only in
-aggregate and never used for tuning.
-
-**Status:** all development is complete and the system has been smoke-tested card by card (single runs scoring roughly
-0.65 to 1.0 on the cards run so far, with large run-to-run variance on a small free-tier model). The full comparison with
-repeated runs is the last step and has not been run yet, so this README does not claim headline numbers.
-
-## Honest limits
-
-- The data is synthetic and small (4 projects, 25 materials). It tests reasoning over messy evidence, not scale.
-- A small free-tier model is noisy: single runs vary, and rate limits dominate latency.
+- The data is synthetic and small (4 projects, 25 materials): it tests reasoning over messy evidence, not scale.
 - The domain was validated by self-assessment against documented industry patterns, not by interviews
-  ([docs/adr/0001](docs/adr/0001-domain-validation-self-assessment.md)).
-- Prompt-injection hardening is limited to treating retrieved text as data; there is no dedicated attack test suite.
+  ([ADR 0001](docs/adr/0001-domain-validation-self-assessment.md)).
+- Prompt-injection protection is a boundary marker; there is no dedicated attack test suite.
+- Next: the repeated-run comparison and ablations, fault injection for tool failures, and trimming of long conversations.
