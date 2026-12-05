@@ -1,5 +1,7 @@
 # Provenance Operations Assistant
 
+[![CI](https://github.com/Shardul2002/Intelligent-Operations-Assistant-/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Shardul2002/Intelligent-Operations-Assistant-/actions/workflows/ci.yml)
+
 **An LLM agent that answers "Will we have the material for this project, and if not, what do we do?" and shows the evidence
 for every figure it gives.**
 
