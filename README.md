@@ -172,6 +172,19 @@ The image builds the UI in a Node stage, generates the synthetic company during 
 The API key is read from `.env` at run time and is never copied into the image. The port is published to your machine
 only, because the app has no login.
 
+## Run the published image
+
+No clone or build needed. Every commit on `main` that passes the tests is built, smoke-tested and published to the GitHub
+Container Registry by [CI](.github/workflows/ci.yml). With Docker and a `.env` file in the current folder:
+
+```
+docker pull ghcr.io/shardul2002/provenance-operations-assistant:latest
+docker run --rm --env-file .env -p 127.0.0.1:8000:8000 ghcr.io/shardul2002/provenance-operations-assistant:latest
+```
+
+Then open http://127.0.0.1:8000. Each build is also tagged by commit (`:sha-<short commit>`), to run or roll back to an
+exact version. While the package is private, log in first with `docker login ghcr.io` and a token that has `read:packages`.
+
 ## Repository map
 
 | Path | What |
