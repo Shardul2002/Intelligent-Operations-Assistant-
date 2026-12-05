@@ -66,3 +66,69 @@ jobs:
 
       - name: Type-check and build
         run: npm run build
+
+  image:
+    name: Docker image
+    needs: [backend, frontend]   # starts only after both jobs above have passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write            # this job only: allowed to push to the GitHub Container Registry
+    env:
+      IMAGE: ghcr.io/shardul2002/provenance-operations-assistant   # registry names must be lowercase
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Work out tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest
+            type=sha
+
+      # Build once and try the image before anyone can download it.
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test (the container starts and serves the app)
+        run: |
+          docker run -d --name app -p 8000:8000 "$IMAGE:smoke"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/config; then
+              echo
+              curl -fsS http://127.0.0.1:8000/ | grep -q "<title>" && exit 0
+            fi
+            sleep 2
+          done
+          docker logs app
+          exit 1
+
+      - name: Log in to the registry
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # created by GitHub for this run; no password of yours is stored
+
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}   # includes the link back to this repository
+          cache-from: type=gha
