@@ -237,4 +237,4 @@ def test_a_figure_in_a_what_if_must_come_from_the_user_or_the_results_it_cites()
 
 def test_a_negative_calculation_input_is_checked_by_its_magnitude():
     assert check_calc_args({"days": -7}, _seen(), "What if the PO comes 7 days early?") == []
-    assert check_calc_args({"days": -9}, _seen(), "What if the PO comes 7 days early?") == ["number -9 appears in no tool result"]
+    assert check_calc_args({"days": -9}, _seen(), "What if the PO comes 7 days early?") == ["number -9 (in `days`) appears in no tool result"]

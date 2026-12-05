@@ -10,5 +10,5 @@
   expedite and price terms. Specifications list substitutes that are approved, approved on a condition, or not approved. The
   procedure names who approves which expedite fee. Hold notices state what is on hold and what was later released.
 - A document can differ from the ERP and from what a supplier writes in mail; the governing version binds.
-- Tables inside PDFs are extracted one cell per line; `warnings` says when a clause contains one.
+- Tables inside PDFs are extracted as plain lines; `warnings` says when a clause contains one.
 - Not in this source: mail, chat, stock or order records.

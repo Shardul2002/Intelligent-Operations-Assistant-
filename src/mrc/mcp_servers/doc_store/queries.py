@@ -198,7 +198,7 @@ def _row(d: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
 
 
 def _table_warning(rows: list[dict[str, Any]]) -> list[str]:
-    return ["some clause text includes table content, extracted one cell per line; read rows and "
+    return ["some clause text includes table content, extracted as plain lines (a cell or a row per line); read rows and "
             "columns carefully and cite the page"] if any(r["contains_table_text"] for r in rows) else []
 
 

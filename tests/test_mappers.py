@@ -53,6 +53,12 @@ def test_penalty_table_text_is_read_into_a_schedule():
     assert parse_terms("4.1", "Delay Damages: damages of 0.5% of the Contract Value for each full week.") == [
         ("penalty_rate_pct_per_week", 0.5, "%")]
     assert parse_terms("9.9", "anything") == []
+    by_row = """4.1 Delay Damages ...
+Weeks late (full weeks) Damages (% of Contract Value, cumulative)
+1 0.5%
+2 1%
+5 or more 5%"""
+    assert parse_terms("4.1", by_row) == [("penalty_schedule", schedule, "%")]
 
 
 def test_errors_unknown_tools_and_bad_json_give_no_evidence():

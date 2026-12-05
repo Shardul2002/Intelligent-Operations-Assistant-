@@ -192,6 +192,7 @@ _RATE = re.compile(r"damages of ([\d.]+)% of the Contract Value for each full we
 _CAP = re.compile(r"shall not exceed ([\d.]+)% of the Contract Value")
 _BAND = re.compile(r"^(\d+)(?: or more)?$")
 _PCT = re.compile(r"^([\d.]+)%$")
+_ROW = re.compile(r"^(\d+)(?: or more)?\s+([\d.]+)%$")  # a whole table row on one line
 
 
 def parse_terms(clause: str, text: str) -> list[tuple[str, Any, str | None]]:
@@ -208,6 +209,8 @@ def parse_terms(clause: str, text: str) -> list[tuple[str, Any, str | None]]:
         lines = [ln.strip() for ln in text.splitlines()]
         schedule = [{"min_weeks": int(b.group(1)), "pct": float(p.group(1))}
                     for ln, nxt in zip(lines, lines[1:]) if (b := _BAND.match(ln)) and (p := _PCT.match(nxt))]
+        # PDF libraries lay a table out as a cell per line (above) or a row per line (pypdf 7)
+        schedule += [{"min_weeks": int(r.group(1)), "pct": float(r.group(2))} for ln in lines if (r := _ROW.match(ln))]
         return [("penalty_schedule", schedule, "%")] if schedule else []
     if clause == "4.2" and (m := _CAP.search(flat)):
         return [("penalty_cap_pct", float(m.group(1)), "%")]
